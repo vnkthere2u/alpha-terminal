@@ -5,6 +5,16 @@ on:
     # 02:41 UTC = 06:41 Dubai, Sun-Fri. Sunday runs the weekly review; Mon-Fri the daily brief.
     # Scheduled runs can start 5-30 min late under GitHub load, so this targets ~07:00 delivery.
     - cron: "41 2 * * 0-5"
+  # Code changes on main publish a fresh edition (and brief) immediately.
+  # Data commits by the bot only touch docs/data, so they never re-trigger this.
+  push:
+    branches: [main]
+    paths:
+      - "engine/**"
+      - "docs/index.html"
+      - "docs/app.js"
+      - "requirements.txt"
+      - ".github/workflows/brief.yml"
   workflow_dispatch:
     inputs:
       mode:
