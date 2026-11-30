@@ -228,7 +228,13 @@ def build_panel(prices: pd.DataFrame, fred: pd.DataFrame, units: dict) -> pd.Dat
     # Anchor the snapshot to the last completed US cash session. The job runs
     # before the Asian close, so later rows would only hold partial Asia/FX/crypto bars.
     if "SPX" in prices and not prices["SPX"].dropna().empty:
-        p = p.loc[: prices["SPX"].dropna().index.max()]
+        last = prices["SPX"].dropna().index.max()
+        # A run during US trading hours sees a partial bar for today: drop it.
+        now_utc = pd.Timestamp.now(tz="UTC")
+        if last.date() == now_utc.date() and now_utc.hour < 21:
+            earlier = prices["SPX"].dropna().index
+            last = earlier[earlier < last].max() if (earlier < last).any() else last
+        p = p.loc[:last]
     return p
 
 

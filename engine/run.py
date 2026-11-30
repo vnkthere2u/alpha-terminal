@@ -124,7 +124,8 @@ def main(argv=None) -> int:
             except Exception as e:
                 log.error("synthesis failed: %s", e)
                 note["gaps"].append("ai-synthesis")
-            note["llm"] = {"model": an.model, **an.usage, "grounded": an.grounded, "est_cost_usd": an.cost_usd()}
+            note["llm"] = {"model": an.model, **an.usage, "grounded": an.grounded,
+                           "est_cost_usd": an.cost_usd(), "errors": an.errors_seen[-6:]}
             log.info("LLM usage %s", note["llm"])
         elif not args.no_llm:
             note["gaps"].append("no-gemini-key")
