@@ -1,6 +1,5 @@
-streamlit
-yfinance
-pandas
-plotly
-fredapi
-google-genai
+google-genai>=1.30
+numpy>=2.0
+pandas>=2.2
+requests>=2.31
+yfinance>=1.0
