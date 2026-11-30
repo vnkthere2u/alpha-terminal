@@ -87,6 +87,7 @@ def _fake_analyst(handler):
     an.errors = NS(APIError=_FakeAPIError)
     an.usage = {"input_tokens": 0, "output_tokens": 0, "searches": 0, "calls": 0}
     an.grounded = False
+    an.errors_seen = []
     an.models = list(analyst.MODEL_PREFS)
     an.model = an.models[0]
     return an, calls

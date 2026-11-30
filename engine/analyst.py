@@ -30,7 +30,8 @@ from . import config
 log = logging.getLogger(__name__)
 
 # Preference order: rolling aliases first (survive deprecations), then pinned fallbacks.
-MODEL_PREFS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"]
+MODEL_PREFS = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash",
+               "gemini-flash-lite-latest", "gemini-3.5-flash-lite"]
 
 
 # ─── Prompts ─────────────────────────────────────────────────────────────────
@@ -336,7 +337,10 @@ class Analyst:
         from google import genai
         from google.genai import errors, types
         self.types, self.errors = types, errors
-        self.client = genai.Client(api_key=api_key or os.environ["GEMINI_API_KEY"])
+        # v1beta: the v1 surface rejects system instructions and JSON schemas.
+        self.client = genai.Client(api_key=api_key or os.environ["GEMINI_API_KEY"],
+                                   http_options=types.HttpOptions(api_version="v1beta"))
+        self.errors_seen: list[str] = []
         self.usage = {"input_tokens": 0, "output_tokens": 0, "searches": 0, "calls": 0}
         self.grounded = False
         self.models = self._candidates(model or os.getenv("GEMINI_MODEL"))
@@ -396,6 +400,7 @@ class Analyst:
                         time.sleep(10 * (attempt + 1))
                         continue
                     log.warning("model %s failed (%s): %s", model, e.code, str(e)[:200])
+                    self.errors_seen.append(f"{model}: {e.code} {str(e)[:160]}")
                     break  # 404 / quota exhausted / bad request -> next model
                 except RuntimeError as e:
                     last = e

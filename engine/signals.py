@@ -342,9 +342,11 @@ def behaviour_signals(p: pd.DataFrame) -> tuple[list[Signal], list[dict]]:
                     out.append(Signal(
                         id=f"behaviour:{key}:{label}:deep", family="behaviour", horizon="short",
                         severity=_clip(5 + e["depth"] - np.quantile(depths, 0.9)),
-                        title=f"{nm}: current {label[:-1].replace('ie', 'y')} deeper than 90% of past episodes",
-                        detail=f"Open {e['days']}d, depth {e['depth']:.1f}σ vs 90th pct "
-                               f"{np.quantile(depths, 0.9):.1f}σ - correction is behaving differently.",
+                        title=(f"{nm}: current pullback deeper than 90% of past pullbacks" if direction == 1
+                               else f"{nm}: current rebound larger than 90% of past rebounds - not being sold"),
+                        detail=f"Open {e['days']}d, {'fall' if direction == 1 else 'rise'} of {e['depth']:.1f}σ "
+                               f"from the 20d {'high' if direction == 1 else 'low'} vs 90th pct "
+                               f"{np.quantile(depths, 0.9):.1f}σ of past episodes.",
                         asset=key))
             table.append(row)
     return out, table
@@ -595,10 +597,15 @@ def positioning_signals(cot: dict[str, pd.DataFrame]) -> tuple[list[Signal], lis
         table.append(row)
         if pct >= config.COT_EXTREME_PCT or pct <= 100 - config.COT_EXTREME_PCT:
             side = "long" if pct >= 50 else "short"
+            net_now = float(df["net"].iloc[-1])
+            if side == "long":
+                label = "crowded long (3y high)" if net_now > 0 else "short base smallest in 3y"
+            else:
+                label = "crowded short (3y low)" if net_now < 0 else "net long smallest in 3y"
             out.append(Signal(
                 id=f"positioning:{key}:extreme_{side}", family="positioning", horizon="medium",
                 severity=_clip(3 + abs(pct - 50) / 12.5),
-                title=f"{nm}: {who} positioning crowded {side}",
+                title=f"{nm}: {who} {label}",
                 detail=f"Net {int(df['net'].iloc[-1]):+,} contracts ({df['net_oi'].iloc[-1] * 100:+.1f}% of OI), "
                        f"3y pctile {pct:.0f} (4w ago {pct4:.0f}). Report {row['asof']}.",
                 asset=key))

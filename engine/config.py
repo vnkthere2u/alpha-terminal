@@ -17,7 +17,7 @@ ASSETS: dict[str, tuple[str, str, str]] = {
     "SX5E":    ("^STOXX50E", "Euro Stoxx 50",      "equity"),
     "NKY":     ("^N225",     "Nikkei 225",         "equity"),
     "HSI":     ("^HSI",      "Hang Seng",          "equity"),
-    "CSI300":  ("000300.SS", "CSI 300",            "equity"),
+    "CSI300":  ("ASHR",      "China A-shares (ASHR)", "equity"),
     "NIFTY":   ("^NSEI",     "Nifty 50",           "equity"),
     "BANKNIFTY": ("^NSEBANK", "Bank Nifty",        "equity"),
     "EEM":     ("EEM",       "EM Equities",        "equity"),
@@ -42,7 +42,7 @@ ASSETS: dict[str, tuple[str, str, str]] = {
     "DXY":     ("DX-Y.NYB",  "Dollar Index",       "fx"),
     "EURUSD":  ("EURUSD=X",  "EUR/USD",            "fx"),
     "USDJPY":  ("USDJPY=X",  "USD/JPY",            "fx"),
-    "USDCNH":  ("USDCNH=X",  "USD/CNH",            "fx"),
+    "USDCNH":  ("CNY=X",     "USD/CNY",            "fx"),
     "USDINR":  ("USDINR=X",  "USD/INR",            "fx"),
     "AUDJPY":  ("AUDJPY=X",  "AUD/JPY",            "fx"),
     # Commodities
@@ -139,8 +139,8 @@ RELATIONSHIPS: list[tuple[str, str, str, str, str, str, str]] = [
      "Positive = BTC trading as liquidity/risk asset; decoupling = idiosyncratic flow."),
     ("audjpy_spx", "AUDJPY", "SPX", "ret", "ret", "AUD/JPY vs equities",
      "Carry/risk barometer. Divergence warns of carry stress before equities react."),
-    ("copper_cnh", "COPPER", "USDCNH", "ret", "ret", "Copper vs USD/CNH",
-     "Normally negative (weaker CNH = weaker China demand). Breakdown = supply-driven copper."),
+    ("copper_cnh", "COPPER", "USDCNH", "ret", "ret", "Copper vs USD/CNY",
+     "Normally negative (weaker yuan = weaker China demand). Breakdown = supply-driven copper."),
 ]
 
 # ─── Engine parameters ────────────────────────────────────────────────────────

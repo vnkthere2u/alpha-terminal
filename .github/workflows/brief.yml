@@ -81,11 +81,8 @@ jobs:
             sleep $((i * 5)); git pull --rebase
           done
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: docs
-
+  # Publishing is a separate job so the brief and Telegram delivery never depend on
+  # Pages being enabled (Settings -> Pages -> Source: GitHub Actions).
   deploy:
     needs: brief
     runs-on: ubuntu-latest
@@ -93,5 +90,12 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # includes the edition just committed
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
       - id: deployment
         uses: actions/deploy-pages@v4
