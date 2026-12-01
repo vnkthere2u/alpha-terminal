@@ -54,11 +54,16 @@ def main(argv=None) -> int:
     ap.add_argument("--no-save", action="store_true")
     ap.add_argument("--print", action="store_true", help="print the Telegram text to stdout")
     ap.add_argument("--synthetic", action="store_true", help="offline synthetic data (testing)")
+    ap.add_argument("--skip-if-done", action="store_true",
+                    help="exit quietly if today's edition already exists (backup schedule slots)")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     now = dubai_now()
     mode = args.mode if args.mode != "auto" else ("weekly" if now.weekday() == 6 else "daily")
+    if args.skip_if_done and (store.HIST / f"{now.strftime('%Y-%m-%d')}.json").exists():
+        log.info("edition for %s already published; backup slot exiting", now.strftime("%Y-%m-%d"))
+        return 0
     tg_token, tg_chat = os.getenv("TELEGRAM_BOT_TOKEN", ""), os.getenv("TELEGRAM_CHAT_ID", "")
     send_tg = not args.no_telegram and tg_token and tg_chat
 

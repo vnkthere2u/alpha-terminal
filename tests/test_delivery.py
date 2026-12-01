@@ -129,3 +129,14 @@ def test_schema_dialect_fallback_strips_additional_properties():
     s = analyst._schema_without_additional(analyst.SCHEMA)
     assert "additionalProperties" not in json.dumps(s)
     assert "additionalProperties" in json.dumps(analyst.SCHEMA)
+
+
+def test_skip_if_done(tmp_path, monkeypatch):
+    from engine import run, store
+    monkeypatch.setattr(store, "HIST", tmp_path)
+    today = run.dubai_now().strftime("%Y-%m-%d")
+    (tmp_path / f"{today}.json").write_text("{}")
+    called = []
+    monkeypatch.setattr(store, "load_previous", lambda: called.append(1))
+    assert run.main(["--skip-if-done", "--no-telegram"]) == 0
+    assert not called  # exited before any work

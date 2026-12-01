@@ -3,8 +3,12 @@ name: Macro brief
 on:
   schedule:
     # 02:41 UTC = 06:41 Dubai, Sun-Fri. Sunday runs the weekly review; Mon-Fri the daily brief.
-    # Scheduled runs can start 5-30 min late under GitHub load, so this targets ~07:00 delivery.
+    # GitHub can delay or silently drop scheduled runs, so three backup slots follow.
+    # Each backup exits immediately if the day's edition already exists (--skip-if-done).
     - cron: "41 2 * * 0-5"
+    - cron: "19 3 * * 0-5"
+    - cron: "07 4 * * 0-5"
+    - cron: "53 4 * * 0-5"
   # Engine changes on main publish a fresh edition (and brief) immediately.
   # Dashboard-only changes are deployed by pages.yml without a new brief.
   push:
@@ -64,6 +68,7 @@ jobs:
           ARGS="--mode ${{ inputs.mode || 'auto' }}"
           if [ "${{ inputs.telegram }}" = "false" ]; then ARGS="$ARGS --no-telegram"; fi
           if [ "${{ inputs.llm }}" = "false" ]; then ARGS="$ARGS --no-llm"; fi
+          if [ "${{ github.event_name }}" = "schedule" ]; then ARGS="$ARGS --skip-if-done"; fi
           python -m engine.run $ARGS
 
       - name: Commit edition
