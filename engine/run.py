@@ -92,6 +92,7 @@ def main(argv=None) -> int:
             "note_date": now.strftime("%Y-%m-%d"),
             "note_label": now.strftime("%a %d %b %Y, %H:%M GST"),
             "generated_at": now.isoformat(),
+            "trigger": os.getenv("GITHUB_EVENT_NAME", "local"),  # schedule / workflow_dispatch / push
             "dashboard_url": dashboard_url(),
             "gaps": gaps,
             "quant": q,

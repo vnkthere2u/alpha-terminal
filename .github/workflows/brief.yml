@@ -31,6 +31,10 @@ on:
         description: "Run Gemini analysis (off = quant-only)"
         type: boolean
         default: true
+      skip_if_done:
+        description: "Skip if today's edition already exists (used by the external scheduler)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -68,7 +72,9 @@ jobs:
           ARGS="--mode ${{ inputs.mode || 'auto' }}"
           if [ "${{ inputs.telegram }}" = "false" ]; then ARGS="$ARGS --no-telegram"; fi
           if [ "${{ inputs.llm }}" = "false" ]; then ARGS="$ARGS --no-llm"; fi
-          if [ "${{ github.event_name }}" = "schedule" ]; then ARGS="$ARGS --skip-if-done"; fi
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.skip_if_done }}" = "true" ]; then
+            ARGS="$ARGS --skip-if-done"
+          fi
           python -m engine.run $ARGS
 
       - name: Commit edition
