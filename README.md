@@ -65,18 +65,18 @@ labels itself as such. If the whole run fails, Telegram gets a failure alert.
 The dashboard will be at `https://<owner>.github.io/alpha-terminal/`. The repo is public,
 so the dashboard is public too.
 
-## Reliable 07:00 delivery (external trigger)
+## Reliable 07:00 delivery
 
-GitHub's own scheduler can start runs hours late or drop them. On this repo it fired
-about 15 hours late. A free external cron service makes the timing reliable by starting
-the workflow through GitHub's API. The GitHub schedule stays in place as a backup, and
-`skip_if_done` stops duplicate briefs.
+GitHub's own scheduler fired runs on this repo hours late or not at all, so delivery
+uses three layers. All of them are idempotent: the workflow runs with `--skip-if-done`,
+so you only ever get one brief per day.
 
-- **Request:** `POST https://api.github.com/repos/vnkthere2u/alpha-terminal/actions/workflows/brief.yml/dispatches`
-- **Headers:** `Authorization: Bearer <fine-grained token with Actions: Read and write on this repo>`,
-  `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`
-- **Body:** `{"ref":"main","inputs":{"skip_if_done":"true"}}`
-- **Schedule:** 06:45 Asia/Dubai, Sunday–Friday
+1. **Watchdog (primary).** A scheduled Claude Code task runs `scripts/watchdog.sh` at
+   about 06:38 and 08:10 Dubai time, Sunday–Friday. If today's edition is missing, it
+   commits `.github/trigger/brief.txt` with a message starting `trigger:`. That push
+   starts `brief.yml`.
+2. **GitHub cron (backup):** 06:41, 07:19, 08:07 and 08:53 Dubai time.
+3. **Manual:** Actions → *Macro brief* → *Run workflow*.
 
 ## Running locally
 
