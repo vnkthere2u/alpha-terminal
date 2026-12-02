@@ -16,6 +16,9 @@ on:
     paths:
       - "engine/**"
       - "requirements.txt"
+      # Written daily by the external watchdog (commit message "trigger: ...").
+      # GitHub's own cron is unreliable on this repo, so this is the primary 07:00 trigger.
+      - ".github/trigger/**"
   workflow_dispatch:
     inputs:
       mode:
@@ -72,7 +75,8 @@ jobs:
           ARGS="--mode ${{ inputs.mode || 'auto' }}"
           if [ "${{ inputs.telegram }}" = "false" ]; then ARGS="$ARGS --no-telegram"; fi
           if [ "${{ inputs.llm }}" = "false" ]; then ARGS="$ARGS --no-llm"; fi
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.skip_if_done }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.skip_if_done }}" = "true" ] \
+             || [ "${{ startsWith(github.event.head_commit.message, 'trigger:') }}" = "true" ]; then
             ARGS="$ARGS --skip-if-done"
           fi
           python -m engine.run $ARGS
