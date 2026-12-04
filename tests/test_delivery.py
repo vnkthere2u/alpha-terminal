@@ -88,6 +88,7 @@ def _fake_analyst(handler):
     an.usage = {"input_tokens": 0, "output_tokens": 0, "searches": 0, "calls": 0}
     an.grounded = False
     an.errors_seen = []
+    an.deadline = __import__('time').time() + 600
     an.models = list(analyst.MODEL_PREFS)
     an.model = an.models[0]
     return an, calls
@@ -140,3 +141,27 @@ def test_skip_if_done(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "load_previous", lambda: called.append(1))
     assert run.main(["--skip-if-done", "--no-telegram"]) == 0
     assert not called  # exited before any work
+
+
+def test_gemini_budget_and_hang_protection(monkeypatch):
+    import time as _t
+
+    def handler(model, contents, cfg):
+        if model == analyst.MODEL_PREFS[0]:
+            raise TimeoutError("read timed out")          # hung request -> next model
+        if model == analyst.MODEL_PREFS[1]:
+            raise _FakeAPIError(429, "You exceeded your current quota")  # no retry hint -> skip at once
+        return json.dumps(SAMPLE)
+    an, calls = _fake_analyst(handler)
+    an.deadline = _t.time() + 60
+    slept = []
+    monkeypatch.setattr(analyst.time, "sleep", lambda s: slept.append(s))
+    out = an.synthesise("daily", "Wed", "2026-11-17", "d", "n", "none", "n/a")
+    assert out["regime"]["label"] == "Late-cycle stress"
+    assert not slept and an.model == analyst.MODEL_PREFS[2]
+    an.deadline = _t.time() - 1                          # budget spent -> fail fast
+    try:
+        an.synthesise("daily", "Wed", "2026-11-17", "d", "n", "none", "n/a")
+        raise AssertionError("expected budget error")
+    except RuntimeError as e:
+        assert "budget" in str(e)
