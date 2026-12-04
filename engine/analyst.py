@@ -30,6 +30,9 @@ from . import config
 log = logging.getLogger(__name__)
 
 # Preference order: rolling aliases first (survive deprecations), then pinned fallbacks.
+CALL_TIMEOUT_S = 120     # per HTTP request to Gemini
+LLM_BUDGET_S = 600       # all Gemini calls in one run
+
 MODEL_PREFS = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash",
                "gemini-flash-lite-latest", "gemini-3.5-flash-lite"]
 
@@ -339,8 +342,12 @@ class Analyst:
         self.types, self.errors = types, errors
         # v1beta: the v1 surface rejects system instructions and JSON schemas.
         self.client = genai.Client(api_key=api_key or os.environ["GEMINI_API_KEY"],
-                                   http_options=types.HttpOptions(api_version="v1beta"))
+                                   http_options=types.HttpOptions(api_version="v1beta",
+                                                                  timeout=int(CALL_TIMEOUT_S * 1000)))
         self.errors_seen: list[str] = []
+        # Whole-run budget for all Gemini calls: a hung or throttled API must never stop
+        # the brief from going out (the job is killed at 25 min; quant-only is the fallback).
+        self.deadline = time.time() + float(os.getenv("LLM_BUDGET_S", LLM_BUDGET_S))
         self.usage = {"input_tokens": 0, "output_tokens": 0, "searches": 0, "calls": 0}
         self.grounded = False
         self.models = self._candidates(model or os.getenv("GEMINI_MODEL"))
@@ -377,6 +384,8 @@ class Analyst:
         last = None
         for model in list(self.models):
             for attempt in range(3):
+                if time.time() > self.deadline:
+                    raise RuntimeError("Gemini time budget exhausted; continuing without AI")
                 try:
                     resp = self.client.models.generate_content(
                         model=model, contents=contents,
@@ -391,11 +400,14 @@ class Analyst:
                     last = e
                     msg = str(e).lower()
                     daily = any(k in msg for k in ("per day", "perday", "daily"))
-                    if e.code == 429 and not daily and attempt < 2:
-                        delay = re.search(r"retry in ([\d.]+)s|retrydelay[^\d]*(\d+)", msg)
-                        wait = float(next(g for g in delay.groups() if g)) if delay else 20.0
-                        time.sleep(min(wait + 1, 65))
-                        continue
+                    delay = re.search(r"retry in ([\d.]+)s|retrydelay[^\d]*(\d+)", msg)
+                    # Only a per-minute limit with an explicit short retry hint is worth waiting
+                    # for; an exhausted quota fails again, so move to the next model at once.
+                    if e.code == 429 and not daily and delay and attempt < 2:
+                        wait = float(next(g for g in delay.groups() if g))
+                        if wait <= 60 and time.time() + wait < self.deadline:
+                            time.sleep(wait + 1)
+                            continue
                     if e.code in (500, 503) and attempt < 2:
                         time.sleep(10 * (attempt + 1))
                         continue
@@ -405,6 +417,11 @@ class Analyst:
                 except RuntimeError as e:
                     last = e
                     log.warning("%s", e)
+                    break
+                except Exception as e:  # timeouts / connection errors: try the next model
+                    last = e
+                    log.warning("model %s transport error: %s", model, repr(e)[:200])
+                    self.errors_seen.append(f"{model}: {type(e).__name__}")
                     break
         raise RuntimeError(f"all Gemini models failed: {last}")
 
