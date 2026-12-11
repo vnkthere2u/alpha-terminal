@@ -165,3 +165,20 @@ def test_gemini_budget_and_hang_protection(monkeypatch):
         raise AssertionError("expected budget error")
     except RuntimeError as e:
         assert "budget" in str(e)
+
+
+def test_stale_edition_is_rebuilt_and_late_cron_exits(tmp_path, monkeypatch):
+    import json as _j
+    from engine import run, store
+    monkeypatch.setattr(store, "HIST", tmp_path)
+    now = run.dubai_now()
+    f = tmp_path / f"{now.strftime('%Y-%m-%d')}.json"
+    f.write_text(_j.dumps({"generated_at": now.replace(hour=0, minute=21).isoformat()}))
+    assert not run.edition_is_current(now)          # built before the US close: stale
+    f.write_text(_j.dumps({"generated_at": now.replace(hour=6, minute=42).isoformat()}))
+    assert run.edition_is_current(now)
+    # A schedule event far outside the morning window exits before doing any work
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setattr(run, "dubai_now", lambda: now.replace(hour=23))
+    monkeypatch.setattr(store, "load_previous", lambda: (_ for _ in ()).throw(AssertionError("ran")))
+    assert run.main(["--no-telegram"]) == 0

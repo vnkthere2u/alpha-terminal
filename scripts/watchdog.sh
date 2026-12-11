@@ -20,7 +20,13 @@ if [ "$DOW" = 6 ]; then echo "SKIP: Saturday, no brief scheduled"; exit 0; fi
 
 git fetch -q origin main
 if git cat-file -e "origin/main:docs/data/history/$TODAY.json" 2>/dev/null; then
-  echo "OK: edition $TODAY already published"; exit 0
+  # An edition built before 05:00 Dubai (e.g. by a GitHub cron that fired hours late)
+  # predates the prior US close and is stale: rebuild it.
+  HOUR=$(git show "origin/main:docs/data/history/$TODAY.json" | python3 -c \
+    'import json,sys,datetime; print(datetime.datetime.fromisoformat(json.load(sys.stdin)["generated_at"]).hour)' \
+    2>/dev/null || echo 99)
+  if [ "$HOUR" -ge 5 ]; then echo "OK: edition $TODAY already published"; exit 0; fi
+  echo "STALE: edition $TODAY was built at ${HOUR}h Dubai, before the US close; rebuilding"
 fi
 if [ "$DRY" = "--dry-run" ]; then echo "DRY-RUN: edition $TODAY missing, would trigger"; exit 0; fi
 

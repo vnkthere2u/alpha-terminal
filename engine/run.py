@@ -36,6 +36,26 @@ def dashboard_url() -> str:
     return ""
 
 
+# A day's edition only counts once it is built after the prior US session has closed
+# (US close is 01:00 Dubai in winter, 00:00 in summer; data settles shortly after).
+EDITION_VALID_FROM_HOUR = 5
+MORNING_START, MORNING_END = 5, 12
+
+
+def edition_is_current(now) -> bool:
+    """True if today's edition exists and was generated after the US close."""
+    f = store.HIST / f"{now.strftime('%Y-%m-%d')}.json"
+    if not f.exists():
+        return False
+    try:
+        import json
+        from datetime import datetime
+        gen = datetime.fromisoformat(json.loads(f.read_text()).get("generated_at", ""))
+        return gen.hour >= EDITION_VALID_FROM_HOUR
+    except Exception:
+        return True  # unreadable timestamp: do not risk a duplicate brief
+
+
 def news_since(mode: str, now) -> str:
     if mode == "weekly":
         start = now - timedelta(days=7)
@@ -61,8 +81,14 @@ def main(argv=None) -> int:
 
     now = dubai_now()
     mode = args.mode if args.mode != "auto" else ("weekly" if now.weekday() == 6 else "daily")
-    if args.skip_if_done and (store.HIST / f"{now.strftime('%Y-%m-%d')}.json").exists():
+    if args.skip_if_done and edition_is_current(now):
         log.info("edition for %s already published; backup slot exiting", now.strftime("%Y-%m-%d"))
+        return 0
+    if os.getenv("GITHUB_EVENT_NAME") == "schedule" and not (MORNING_START <= now.hour < MORNING_END):
+        # GitHub sometimes fires cron runs many hours late; a brief at midnight would use
+        # yesterday's data and block the proper morning edition.
+        log.info("schedule run outside the %02d:00-%02d:00 Dubai window (now %s); exiting",
+                 MORNING_START, MORNING_END, now.strftime("%H:%M"))
         return 0
     tg_token, tg_chat = os.getenv("TELEGRAM_BOT_TOKEN", ""), os.getenv("TELEGRAM_CHAT_ID", "")
     send_tg = not args.no_telegram and tg_token and tg_chat
