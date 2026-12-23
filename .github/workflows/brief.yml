@@ -9,8 +9,9 @@ on:
     - cron: "19 3 * * 0-5"
     - cron: "07 4 * * 0-5"
     - cron: "53 4 * * 0-5"
-  # Engine changes on main publish a fresh edition (and brief) immediately.
-  # Dashboard-only changes are deployed by pages.yml without a new brief.
+  # Engine changes on main rebuild the Rates & Funding data and republish; the brief
+  # itself is skipped if today's edition already exists (no duplicate Telegram message).
+  # Dashboard-only changes are deployed by pages.yml.
   push:
     branches: [main]
     paths:
@@ -51,7 +52,7 @@ concurrency:
 jobs:
   brief:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
 
@@ -75,11 +76,28 @@ jobs:
           ARGS="--mode ${{ inputs.mode || 'auto' }}"
           if [ "${{ inputs.telegram }}" = "false" ]; then ARGS="$ARGS --no-telegram"; fi
           if [ "${{ inputs.llm }}" = "false" ]; then ARGS="$ARGS --no-llm"; fi
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.skip_if_done }}" = "true" ] \
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "push" ] \
+             || [ "${{ inputs.skip_if_done }}" = "true" ] \
              || [ "${{ startsWith(github.event.head_commit.message, 'trigger:') }}" = "true" ]; then
             ARGS="$ARGS --skip-if-done"
           fi
           python -m engine.run $ARGS
+
+      # Rates & Funding page: isolated step; a failure here never blocks the brief,
+      # Telegram or the main dashboard (continue-on-error). Skips if already built today.
+      - name: Rates & Funding data
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ startsWith(github.event.head_commit.message, 'trigger:') }}" != "true" ]; then
+            python -m engine.rates --force
+          else
+            python -m engine.rates
+          fi
 
       - name: Commit edition
         run: |

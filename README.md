@@ -78,6 +78,39 @@ so you only ever get one brief per day.
 2. **GitHub cron (backup):** 06:41, 07:19, 08:07 and 08:53 Dubai time.
 3. **Manual:** Actions → *Macro brief* → *Run workflow*.
 
+## Rates & Funding page (`docs/rates.html`)
+
+A second dashboard page for a UAE issuer or treasurer deciding when and how to raise
+USD/AED funding. It is rebuilt daily by an isolated workflow step (`python -m engine.rates`).
+If that step fails, the brief, Telegram and the main dashboard are unaffected.
+
+- **Curves:** UST par curve 1M–30Y with 1d/1m/1y changes. SOFR OIS par swaps are bootstrapped
+  from the 3M SOFR futures strip out to the last liquid contract (about 5 years). Beyond that the
+  curve is UST + the swap spread at that point, labelled as an estimate. AED = SOFR + EIBOR basis.
+- **Any tenor:** monotone-cubic interpolation on par yields; flat-forward extrapolation of
+  discount factors beyond 30Y.
+- **Forwards and policy path:** forward-start matrix (spot to 5Y forward × 1–30Y), the Fed funds
+  futures path vs 1W and 1M ago, and the 3M SOFR forward strip.
+- **Credit:** ICE BofA OAS by rating and maturity bucket, giving a rating × tenor grid. Adds EM
+  high-grade, EMEA, Asia and EM HY spreads, and indicative spreads for UAE GREs (rating buckets
+  are indicative; verify).
+- **Pricing and hedge solver:**
+  - Outputs: all-in fixed yield, floating equivalent (SOFR + I-spread), AED estimate, duration
+    and DV01.
+  - Hedge comparison: forward-start swap or T-lock, Treasury futures count, payer/receiver
+    swaption, cap, zero-cost collar, or no hedge.
+  - Method: Bachelier model with MOVE as a vol proxy, then a rules-based recommendation with the
+    maths shown.
+- **Liquidity and depth:** SOFR volume and percentile spread, futures volume by contract, latest
+  Treasury auctions (bid/cover, indirect and dealer share), reserves and ON RRP, MOVE.
+- **Correlations:** UST vs Brent, UST vs dollar, EMEA spreads vs Brent, EM spreads vs UST, and more.
+- **News and desk note:** headlines on UAE/GCC issuance and EIBOR, plus a Gemini desk note.
+
+**Not available free:** live quotes for individual GRE bonds, AED IRS beyond 1Y, dealer
+swaption/cap vols and order-book depth. The page uses clearly labelled model estimates instead,
+and the pricer accepts your own observed levels. EIBOR is fetched by web search and validated
+against SOFR, because the CBUAE site blocks automated access.
+
 ## Running locally
 
 ```bash

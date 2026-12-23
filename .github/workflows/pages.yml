@@ -8,6 +8,8 @@ on:
     paths:
       - "docs/index.html"
       - "docs/app.js"
+      - "docs/rates.html"
+      - "docs/rates.js"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
