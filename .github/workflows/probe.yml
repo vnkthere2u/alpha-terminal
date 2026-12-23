@@ -3,18 +3,21 @@ name: Probe rates sources (temporary)
 on:
   push:
     branches: [ccr-f9d3a6c5-9ucha0]
-    paths: ["scripts/probe_rates.py", ".github/workflows/probe.yml"]
+    paths: ["scripts/probe_rates.py", ".github/workflows/probe.yml", "engine/rates.py", "engine/curves.py"]
 
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: pip install requests yfinance
+      - run: pip install -r requirements.txt
       - env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
-        run: python scripts/probe_rates.py
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python -m engine.rates --force
+          echo "B64START"; gzip -c docs/data/rates.json | base64 -w0; echo; echo "B64END"
