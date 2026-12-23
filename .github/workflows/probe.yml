@@ -1,0 +1,21 @@
+name: Probe (temporary)
+on:
+  push:
+    branches: [ccr-f9d3a6c5-9ucha0]
+    paths: [".github/workflows/probe.yml", "engine/issuance.py"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python -m engine.issuance --batches 8
+          echo "B64START"; gzip -c docs/data/issuance.json | base64 -w0; echo; echo "B64END"
