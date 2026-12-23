@@ -102,9 +102,23 @@ SYNTH_TASK = """MODE: {mode}. Note date: {today} (Dubai). Market data as of {aso
 === NEWS FACTS (web search, last window) ===
 {news}
 
+=== RATES & FUNDING ITEMS (UAE/GCC issuance, rating actions, CBUAE/EIBOR; headlines + deal log) ===
+{rates}
+
 Write the note as JSON matching the schema. Limits: bottom_line 3-5 items; developments \
 max 5; trends 4-8 (cover all three horizons where evidence exists); watch 3-5 conditional \
-triggers expressed as observable levels/conditions from the digest (no calendar guesses)."""
+triggers expressed as observable levels/conditions from the digest (no calendar guesses).
+
+Also fill the short-format fields (sent to Telegram; total read must stay under 2 minutes):
+- data_prints: up to 5 economic data releases or central-bank decisions from NEWS FACTS in the window,
+  most market-moving first. event = short name incl. country and period (e.g. "US CPI Nov y/y");
+  actual/expected/prior as stated (use "" if not stated); read = <=10 words on the market meaning.
+  Only include releases actually present in NEWS FACTS; leave empty if none.
+- key_takeaways: exactly 2 bullets, <=30 words each, the most important implications of today's data/news
+  for markets (numbers included). Do not restate a data print verbatim; say what it means.
+- rates_funding: 0-2 bullets, <=25 words each, ONLY from RATES & FUNDING ITEMS and only if material
+  (a UAE/GCC bond or sukuk pricing with terms, a rating action, a CBUAE/EIBOR move). Must not repeat
+  anything already in key_takeaways or data_prints. Empty list if nothing material."""
 
 MODE_HINTS = {
     "daily": "Daily note: emphasise what changed in the last session/day and new signals; keep ongoing themes brief.",
@@ -117,7 +131,7 @@ SCHEMA = {
     "type": "object",
     "additionalProperties": False,
     "required": ["regime", "bottom_line", "developments", "trends", "hidden_signal",
-                 "india_gulf", "watch", "data_caveats"],
+                 "india_gulf", "watch", "data_caveats", "data_prints", "key_takeaways", "rates_funding"],
     "properties": {
         "regime": {
             "type": "object", "additionalProperties": False,
@@ -162,6 +176,16 @@ SCHEMA = {
             },
         },
         "data_caveats": {"type": "array", "items": _STR},
+        "data_prints": {
+            "type": "array",
+            "items": {
+                "type": "object", "additionalProperties": False,
+                "required": ["event", "actual", "expected", "prior", "read"],
+                "properties": {"event": _STR, "actual": _STR, "expected": _STR, "prior": _STR, "read": _STR},
+            },
+        },
+        "key_takeaways": {"type": "array", "items": _STR},
+        "rates_funding": {"type": "array", "items": _STR},
     },
 }
 
@@ -314,7 +338,8 @@ def normalise(a: dict) -> dict:
     a = dict(a or {})
     rg = a.get("regime") or {}
     a["regime"] = {k: str(rg.get(k, "")) for k in ("label", "one_liner", "shift_vs_prior")}
-    for k in ("bottom_line", "developments", "trends", "watch", "data_caveats"):
+    for k in ("bottom_line", "developments", "trends", "watch", "data_caveats", "data_prints",
+              "key_takeaways", "rates_funding"):
         a[k] = a.get(k) if isinstance(a.get(k), list) else []
     hs = a.get("hidden_signal") or {}
     a["hidden_signal"] = {k: str(hs.get(k, "")) for k in ("title", "evidence", "why_consensus_misses")}
@@ -442,9 +467,10 @@ class Analyst:
         return resp.text.strip()
 
     def synthesise(self, mode: str, today: str, asof: str, digest: str, news: str,
-                   prior: str, prior_date: str) -> dict:
+                   prior: str, prior_date: str, rates: str = "") -> dict:
         user = SYNTH_TASK.format(mode=mode, today=today, asof=asof, mode_hint=MODE_HINTS[mode],
-                                 prior=prior, prior_date=prior_date, digest=digest, news=news)
+                                 prior=prior, prior_date=prior_date, digest=digest, news=news,
+                                 rates=rates or "none")
         base = dict(system_instruction=SYNTH_SYSTEM, temperature=0.3, max_output_tokens=16384,
                     response_mime_type="application/json")
         try:

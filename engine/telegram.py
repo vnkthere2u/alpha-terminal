@@ -86,6 +86,79 @@ def format_brief(note: dict) -> str:
     return "\n\n".join(out)
 
 
+CRISP_TAPE = ["SPX", "NIFTY", "UST10Y", "S2S10", "DXY", "USDINR", "GOLD", "BRENT", "HYOAS", "VIX"]
+SHORT = {"SPX": "S&P", "NIFTY": "Nifty", "UST10Y": "UST10", "S2S10": "2s10s", "DXY": "DXY", "USDINR": "USD/INR",
+         "GOLD": "Gold", "BRENT": "Brent", "HYOAS": "HY OAS", "VIX": "VIX"}
+
+
+def _words(s: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9.%$]+", (s or "").lower()) if len(w) > 3}
+
+
+def _clip(s: str, n: int) -> str:
+    s = " ".join(str(s or "").split())
+    return s if len(s) <= n else s[: n - 1].rsplit(" ", 1)[0] + "…"
+
+
+def _crisp_tape(q: dict, weekly: bool) -> str:
+    snap = {r["key"]: r for r in q.get("snapshot", [])}
+    key = "w1" if weekly else "d1"
+    out = []
+    for k in CRISP_TAPE:
+        r = snap.get(k)
+        if not r:
+            continue
+        v = r.get(key)
+        chg = "" if v is None else (f" {v * 1e4:+.0f}bp" if r["is_rate"] else f" {v * 100:+.1f}%")
+        out.append(f"{SHORT[k]} {r['last_fmt']}{chg}")
+    return " · ".join(out)
+
+
+def format_crisp(note: dict) -> str:
+    """Short Telegram brief (< 2 min read): regime, data prints, 2 takeaways, rates & funding, tape."""
+    a, q = note.get("analysis"), note["quant"]
+    weekly = note["mode"] == "weekly"
+    head = "Weekly" if weekly else "Daily"
+    lines = [f"<b>📊 AlphaTerminal · {head}</b> <i>{esc(note['note_label'].split(',')[0])} · to {esc(q['asof'])} close</i>"]
+    if a:
+        rg = a["regime"]
+        lines.append(f"🧭 <b>{esc(_clip(rg['label'], 70))}</b> — {esc(_clip(rg['one_liner'], 170))}")
+        prints = [d for d in a.get("data_prints", []) if d.get("event") and d.get("actual")][:5]
+        if prints:
+            rows = []
+            for d in prints:
+                vs = []
+                if d.get("expected"):
+                    vs.append(f"exp {esc(d['expected'])}")
+                if d.get("prior"):
+                    vs.append(f"prev {esc(d['prior'])}")
+                rows.append(f"• <b>{esc(_clip(d['event'], 40))}</b> {esc(d['actual'])}"
+                            + (f" ({', '.join(vs)})" if vs else "")
+                            + (f" → {esc(_clip(d['read'], 70))}" if d.get("read") else ""))
+            lines.append("📈 <b>Data</b>\n" + "\n".join(rows))
+        takes = [t for t in a.get("key_takeaways", []) if t][:2] or a.get("bottom_line", [])[:2]
+        if takes:
+            lines.append("⚡ <b>Takeaways</b>\n" + "\n".join(f"• {esc(_clip(t, 230))}" for t in takes))
+        seen = set().union(*[_words(t) for t in takes]) if takes else set()
+        seen |= set().union(*[_words(d.get("event", "") + " " + d.get("read", "")) for d in prints]) if prints else set()
+        rf = []
+        for t in a.get("rates_funding", [])[:2]:
+            w = _words(t)
+            if w and len(w & seen) / len(w) < 0.5:  # drop near-duplicates of a takeaway/print
+                rf.append(t)
+                seen |= w
+        if rf:
+            lines.append("🏦 <b>Rates &amp; funding</b>\n" + "\n".join(f"• {esc(_clip(t, 190))}" for t in rf))
+    else:
+        sigs = q["signals"][:3]
+        lines.append("⚠ <i>AI summary unavailable — top signals:</i>\n" + "\n".join(
+            f"• {esc(_clip(s['title'], 110))}" for s in sigs))
+    lines.append(f"📉 <b>Tape ({'1w' if weekly else '1d'})</b>\n<code>{esc(_crisp_tape(q, weekly))}</code>")
+    if note.get("dashboard_url"):
+        lines.append(f'<a href="{esc(note["dashboard_url"])}">Full brief &amp; Rates page →</a>')
+    return "\n\n".join(lines)
+
+
 def split(text: str, limit: int = LIMIT) -> list[str]:
     """Split on section boundaries, then lines, so HTML tags are never cut."""
     chunks, cur = [], ""
