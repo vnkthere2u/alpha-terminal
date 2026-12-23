@@ -77,7 +77,8 @@ jobs:
           if [ "${{ inputs.telegram }}" = "false" ]; then ARGS="$ARGS --no-telegram"; fi
           if [ "${{ inputs.llm }}" = "false" ]; then ARGS="$ARGS --no-llm"; fi
           if [ "${{ startsWith(github.event.head_commit.message, 'test-brief:') }}" = "true" ]; then
-            echo "test-brief: forcing a fresh edition and Telegram send"
+            echo "test-brief: fresh run sent to Telegram only (dashboard edition untouched)"
+            ARGS="$ARGS --no-save"
           elif [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "push" ] \
              || [ "${{ inputs.skip_if_done }}" = "true" ] \
              || [ "${{ startsWith(github.event.head_commit.message, 'trigger:') }}" = "true" ]; then
