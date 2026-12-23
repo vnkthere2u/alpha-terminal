@@ -136,6 +136,48 @@ def fetch_nyfed_sofr(n: int = 30) -> list[dict]:
 
 
 def fetch_auctions() -> list[dict]:
+    """Latest auction per benchmark term: TreasuryDirect (current), fiscaldata as fallback."""
+    td = _auctions_treasurydirect()
+    return td if td else _auctions_fiscaldata()
+
+
+ORDER_TERMS = ["2 Year", "3 Year", "5 Year", "7 Year", "10 Year", "20 Year", "30 Year"]
+
+
+def _num(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _auctions_treasurydirect() -> list[dict]:
+    rows = []
+    for typ, n in (("Note", 80), ("Bond", 40)):
+        try:
+            r = requests.get("https://www.treasurydirect.gov/TA_WS/securities/auctioned",
+                             params={"format": "json", "type": typ, "pagesize": n}, headers=UA, timeout=30)
+            r.raise_for_status()
+            rows += r.json()
+        except Exception as e:
+            log.warning("treasurydirect %s: %s", typ, e)
+    out, seen = [], set()
+    for x in sorted(rows, key=lambda x: x.get("auctionDate") or "", reverse=True):
+        term = (x.get("originalSecurityTerm") or x.get("securityTerm") or "").replace("-", " ")
+        if term not in ORDER_TERMS or term in seen or _num(x.get("bidToCoverRatio")) is None:
+            continue
+        seen.add(term)
+        total, ind, pdl = (_num(x.get(k)) for k in ("totalAccepted", "indirectBidderAccepted", "primaryDealerAccepted"))
+        out.append({"term": term, "date": (x.get("auctionDate") or "")[:10], "high_yield": _num(x.get("highYield")),
+                    "btc": _num(x.get("bidToCoverRatio")),
+                    "indirect_pct": round(ind / total * 100, 1) if ind and total else None,
+                    "dealer_pct": round(pdl / total * 100, 1) if pdl and total else None,
+                    "size_bn": round(total / 1e9, 1) if total else None,
+                    "reopening": (x.get("reopening") or "").lower() == "yes"})
+    return sorted(out, key=lambda o: ORDER_TERMS.index(o["term"]))
+
+
+def _auctions_fiscaldata() -> list[dict]:
     url = ("https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/od/auctions_query"
            "?sort=-auction_date&page[size]=120&filter=security_type:in:(Note,Bond)")
     try:
@@ -448,14 +490,14 @@ def build_liquidity(fred: pd.DataFrame, sofr_days: list[dict], sr3: list[dict], 
         if k in fred:
             v, d = _last(fred[k])
             scale = 1 / 1000 if k == "RESERVES" else 1
-            out[k.lower()] = {"label": lab, "value": round(v * scale), "asof": d,
-                              "m3": round(((_ago(fred[k], 91) or v)) * scale)}
+            out[k.lower()] = {"label": lab, "value": round(v * scale, 1), "asof": d,
+                              "m3": round(((_ago(fred[k], 91) or v)) * scale, 1)}
     if not yc.empty and "MOVE" in yc:
         s = yc["MOVE"].dropna()
         out["move"] = {"value": round(float(s.iloc[-1]), 1),
                        "pct2y": round(float((s <= s.iloc[-1]).mean() * 100)),
                        "history": [[str(d.date()), round(float(v), 1)] for d, v in s.iloc[::2].items()]}
-    out["futures_depth"] = [{"code": c["code"], "volume": c.get("volume")} for c in sr3]
+    out["futures_depth"] = [{"code": c["code"], "volume": c.get("volume")} for c in sr3 if (c.get("volume") or 0) >= 50]
     return out
 
 

@@ -88,6 +88,9 @@ pre.news{white-space:pre-wrap;font:12px/1.6 var(--mono);color:var(--ink-2);margi
 .empty{padding:40px;text-align:center;color:var(--muted)}
 footer{margin:28px 0 8px;font-size:12px;color:var(--muted)}
 .rel-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+nav.tabs{display:flex;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--border);overflow-x:auto}
+nav.tabs a{padding:8px 12px;text-decoration:none;color:var(--ink-2);font-weight:600;font-size:13px;border-bottom:2px solid transparent;white-space:nowrap}
+nav.tabs a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--series-1)}
 </style>
 </head>
 <body>
@@ -100,6 +103,7 @@ footer{margin:28px 0 8px;font-size:12px;color:var(--muted)}
       <button id="themeBtn" type="button" aria-label="Toggle colour theme">◐ Theme</button>
     </div>
   </header>
+  <nav class="tabs" aria-label="Pages"><a href="index.html" aria-current="page">Macro brief</a><a href="rates.html">Rates &amp; Funding</a></nav>
   <main id="app"><div class="empty">Loading latest brief…</div></main>
   <footer id="foot"></footer>
 </div>
