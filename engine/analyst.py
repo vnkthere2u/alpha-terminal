@@ -88,6 +88,10 @@ resolve, liquidity and term-premium shifts as the highest-value evidence. Explai
 implies about who is buying/selling and why.
 - Separate horizons: short (1-4 weeks), medium (1-6 months), long (6+ months).
 - Be crisp: short sentences, no adjectives without numbers, no generic macro boilerplate.
+- Write in plain wire-service English (Reuters/Refinitiv style): who/what, the number, versus what.
+  Name the market or instrument for every figure ("US 10-year Treasury yield", "Brent crude",
+  "S&P 500"). Never use bare jargon: say "hedge funds' net bets against 10-year Treasury futures are
+  the largest in 3 years" rather than "extreme leveraged short positioning". No metaphors.
 - Where the prior view is provided, state explicitly what has changed versus it."""
 
 SYNTH_TASK = """MODE: {mode}. Note date: {today} (Dubai). Market data as of {asof} (US close).
@@ -109,16 +113,20 @@ Write the note as JSON matching the schema. Limits: bottom_line 3-5 items; devel
 max 5; trends 4-8 (cover all three horizons where evidence exists); watch 3-5 conditional \
 triggers expressed as observable levels/conditions from the digest (no calendar guesses).
 
-Also fill the short-format fields (sent to Telegram; total read must stay under 2 minutes):
-- data_prints: up to 5 economic data releases or central-bank decisions from NEWS FACTS in the window,
-  most market-moving first. event = short name incl. country and period (e.g. "US CPI Nov y/y");
-  actual/expected/prior as stated (use "" if not stated); read = <=10 words on the market meaning.
-  Only include releases actually present in NEWS FACTS; leave empty if none.
-- key_takeaways: exactly 2 bullets, <=30 words each, the most important implications of today's data/news
-  for markets (numbers included). Do not restate a data print verbatim; say what it means.
-- rates_funding: 0-2 bullets, <=25 words each, ONLY from RATES & FUNDING ITEMS and only if material
-  (a UAE/GCC bond or sukuk pricing with terms, a rating action, a CBUAE/EIBOR move). Must not repeat
-  anything already in key_takeaways or data_prints. Empty list if nothing material."""
+Also fill the short-format fields (sent to Telegram; total read under 2 minutes). Recency rule:
+include ONLY items dated on or after {since}; drop anything older even if it appears in the inputs.
+- data_prints: up to 5 economic releases or central-bank decisions from NEWS FACTS dated on/after
+  {since}, most market-moving first. event = country + indicator + period in plain words
+  (e.g. "US consumer prices (CPI), Nov, y/y"); actual/expected/prior exactly as stated ("" if not
+  stated); date = release date YYYY-MM-DD; read = <=12 plain words on what it means for markets.
+  Empty list if none in the window.
+- key_takeaways: exactly 2 bullets, <=35 words each, written like a bank's morning note: what
+  happened, the market and number, and why it matters. Self-explanatory to a non-specialist; name
+  every instrument; no unexplained jargon; do not restate a data print, explain its meaning.
+- rates_funding: 0-2 items ONLY from RATES & FUNDING ITEMS dated on/after {since}, only if material
+  (a UAE/GCC bond or sukuk pricing with terms, a rating action, a CBUAE/EIBOR move). text = <=25
+  plain words incl. issuer, size, tenor and price/spread if stated; date = YYYY-MM-DD. Must not repeat
+  anything in key_takeaways or data_prints. Empty list if nothing material."""
 
 MODE_HINTS = {
     "daily": "Daily note: emphasise what changed in the last session/day and new signals; keep ongoing themes brief.",
@@ -180,12 +188,17 @@ SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object", "additionalProperties": False,
-                "required": ["event", "actual", "expected", "prior", "read"],
-                "properties": {"event": _STR, "actual": _STR, "expected": _STR, "prior": _STR, "read": _STR},
+                "required": ["event", "actual", "expected", "prior", "read", "date"],
+                "properties": {"event": _STR, "actual": _STR, "expected": _STR, "prior": _STR, "read": _STR,
+                               "date": _STR},
             },
         },
         "key_takeaways": {"type": "array", "items": _STR},
-        "rates_funding": {"type": "array", "items": _STR},
+        "rates_funding": {
+            "type": "array",
+            "items": {"type": "object", "additionalProperties": False, "required": ["text", "date"],
+                      "properties": {"text": _STR, "date": _STR}},
+        },
     },
 }
 
@@ -355,6 +368,8 @@ def normalise(a: dict) -> dict:
             t.setdefault(k, "")
     for w in a["watch"]:
         w.setdefault("trigger", ""); w.setdefault("implication", "")
+    a["rates_funding"] = [r if isinstance(r, dict) else {"text": str(r), "date": ""} for r in a["rates_funding"]]
+    a["data_prints"] = [d for d in a["data_prints"] if isinstance(d, dict)]
     if not a["regime"]["label"]:
         raise ValueError("synthesis returned no regime label")
     return a
@@ -467,10 +482,10 @@ class Analyst:
         return resp.text.strip()
 
     def synthesise(self, mode: str, today: str, asof: str, digest: str, news: str,
-                   prior: str, prior_date: str, rates: str = "") -> dict:
+                   prior: str, prior_date: str, rates: str = "", since: str = "") -> dict:
         user = SYNTH_TASK.format(mode=mode, today=today, asof=asof, mode_hint=MODE_HINTS[mode],
                                  prior=prior, prior_date=prior_date, digest=digest, news=news,
-                                 rates=rates or "none")
+                                 rates=rates or "none", since=since or "the last 2 days")
         base = dict(system_instruction=SYNTH_SYSTEM, temperature=0.3, max_output_tokens=16384,
                     response_mime_type="application/json")
         try:

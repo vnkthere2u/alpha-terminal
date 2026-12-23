@@ -189,17 +189,21 @@ def test_crisp_format_short_and_deduped():
     panel, cot, _ = make()
     q = run_all(panel, cot)
     a = dict(SAMPLE)
-    a["data_prints"] = [{"event": "US CPI Nov y/y", "actual": "3.1%", "expected": "3.0%", "prior": "3.2%", "read": "hotter"}]
-    a["key_takeaways"] = ["Gold has decoupled from real yields as central banks keep buying.", "VIX curve inverted: hedging demand high."]
-    a["rates_funding"] = ["Gold has decoupled from real yields as central banks keep buying.", "ADNOC prices $1.5bn 10-year sukuk at T+85."]
-    note = {"mode": "daily", "note_label": "Wed 23 Dec 2026, 06:39 GST", "quant": q, "analysis": a,
+    a["data_prints"] = [{"event": "US consumer prices (CPI), Nov, y/y", "actual": "3.1%", "expected": "3.0%", "prior": "3.2%", "read": "hotter", "date": "2026-12-22"},
+                        {"event": "Old print", "actual": "1%", "expected": "", "prior": "", "read": "", "date": "2026-11-01"}]
+    a["key_takeaways"] = ["Gold has decoupled from real yields as central banks keep buying.", "Brent crude fell 2% as inventories rose."]
+    a["rates_funding"] = [{"text": "Gold has decoupled from real yields as central banks keep buying.", "date": "2026-12-22"},
+                          {"text": "ADNOC prices $1.5bn 10-year sukuk at T+85.", "date": "2026-12-22"},
+                          {"text": "Stale deal from last month.", "date": "2026-11-20"}]
+    note = {"mode": "daily", "note_label": "Wed 23 Dec 2026, 06:39 GST", "quant": q, "analysis": a, "window_start": "2026-12-22",
             "gaps": [], "audit": [], "dashboard_url": "https://x.github.io/y/"}
     t = telegram.format_crisp(note)
     plain = re.sub(r"<[^>]+>", "", t)
-    assert "exp 3.0%" in plain and "prev 3.2%" in plain and "ADNOC prices" in plain
-    assert plain.count("decoupled") == 1          # duplicate rates item dropped
-    assert len(plain.split()) < 330              # < 2 minutes at ~200 wpm
-    ust = next(r for r in q["snapshot"] if r["key"] == "UST10Y")
-    assert f"{ust['d1'] * 100:+.0f}bp" in plain   # rate change shown in bp, not x100
+    assert "expected 3.0%" in plain and "previous 3.2%" in plain and "ADNOC prices" in plain
+    assert "Old print" not in plain and "Stale deal" not in plain   # older than the window
+    assert plain.count("decoupled") == 1                            # duplicate rates item dropped
+    tape = plain.split("Other markets")[1]
+    assert "Gold" not in tape and "Brent" not in tape               # already quoted above
+    assert len(plain.split()) < 330 and len(t) <= telegram.LIMIT   # < 2 minutes, one message
     note["analysis"] = None
-    assert "top signals" in telegram.format_crisp(note)
+    assert "Top market signals" in telegram.format_crisp(note)
