@@ -152,6 +152,8 @@ def validate(d: dict, ust: USTHistory) -> dict:
         d["spread_bp_ust"] = s
     if d.get("spread_bp_ust") is not None and not (0 <= d["spread_bp_ust"] <= 700):
         status = "inconsistent"
+    if d.get("terms_only"):
+        status = "terms only"
     d["check"] = status
     return d
 
@@ -190,7 +192,7 @@ def clean_deal(raw: dict) -> dict | None:
          "emirate": meta.get("emirate", ""), "source": str(raw.get("source") or "")[:80],
          "source_url": url if url.startswith("http") else ""}
     if d["reoffer_yield_pct"] is None and d["spread_bp"] is None and d["coupon_pct"] is None:
-        return None
+        d["terms_only"] = True  # size/tenor reported without a pricing level: table only, not the curve
     if d["reoffer_yield_pct"] is None and d["coupon_pct"] is not None and d["spread_bp"] is None:
         d["reoffer_yield_pct"] = d["coupon_pct"]  # priced near par: coupon ~ yield (flagged derived)
         d["yield_from_coupon"] = True
@@ -233,7 +235,7 @@ def _search(an, prompt: str) -> list[dict] | None:
 
 
 _NUM = r"(\d+(?:\.\d+)?)"
-RX_SIZE = re.compile(r"(?i)(?:\$|US\$|USD\s?)" + _NUM + r"\s?(bn|billion|b|mn|million|m)\b")
+RX_SIZE = re.compile(r"(?i)(?:\$|US\$|USD\s?)" + _NUM + r"\s?(bn|billion|b|mln|mn|million|m)\b")
 RX_TENOR = re.compile(r"(?i)\b" + _NUM + r"[-\s]?(?:year|yr)\b")
 RX_SPREAD = re.compile(r"(?i)(?:T\s?\+\s?" + _NUM + r"|" + _NUM + r"\s?(?:bps|bp|basis points)\s+(?:over|above)\s+(?:US\s+)?Treasur(?:y|ies)|"
                        r"(?:MS|mid-?swaps?)\s?\+\s?" + _NUM + r")")
@@ -253,7 +255,7 @@ def _regex_deals(headlines: list[dict]) -> list[dict]:
         ten = RX_TENOR.search(t)
         sp = RX_SPREAD.search(t)
         yl = RX_YIELD.search(t)
-        if not ten or not (sp or yl):
+        if not ten:
             continue
         sz = RX_SIZE.search(t)
         size = None
@@ -389,7 +391,7 @@ def update(an, fred: pd.DataFrame, ust_cols: dict[str, float], headlines: list[d
         d = validate(d, ust)
         old = have.get(d["id"])
         # keep the better-checked record when the same tranche is reported twice
-        rank = {"verified": 3, "derived (spread from yield − UST)": 2, "derived (yield = UST + spread)": 2, "unverified": 1, "inconsistent": 0}
+        rank = {"verified": 4, "derived (spread from yield − UST)": 3, "derived (yield = UST + spread)": 3, "unverified": 2, "terms only": 1, "inconsistent": 0}
         if old is None or rank.get(d["check"], 0) > rank.get(old.get("check"), 0):
             d["added"] = old.get("added") if old else date.today().isoformat()
             have[d["id"]] = d
