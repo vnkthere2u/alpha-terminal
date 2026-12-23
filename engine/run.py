@@ -56,6 +56,12 @@ def edition_is_current(now) -> bool:
         return True  # unreadable timestamp: do not risk a duplicate brief
 
 
+def window_start(mode: str, now) -> str:
+    """Earliest date a news item may carry to count as 'latest' (Dubai calendar)."""
+    days = 7 if mode == "weekly" else (3 if now.weekday() == 0 else 1)
+    return (now - timedelta(days=days)).strftime("%Y-%m-%d")
+
+
 def rates_funding_items(mode: str, now) -> str:
     """UAE/GCC issuance, rating and CBUAE headlines plus newly logged deals, for the short brief."""
     lines = []
@@ -73,7 +79,7 @@ def rates_funding_items(mode: str, now) -> str:
     try:
         import json
         iss = json.loads((store.DATA / "issuance.json").read_text())
-        cutoff = (now - timedelta(days=10)).strftime("%Y-%m-%d")
+        cutoff = window_start(mode, now)
         for d in iss.get("deals", []):
             if d.get("pricing_date", "") >= cutoff and d.get("check") != "inconsistent":
                 lvl = f"UST+{round(d['spread_bp_ust'])}bp" if d.get("spread_bp_ust") is not None else (
@@ -176,9 +182,10 @@ def main(argv=None) -> int:
             prior, prior_date = prior_summary(prev)
             rates_items = rates_funding_items(mode, now)
             note["rates_items"] = rates_items
+            note["window_start"] = window_start(mode, now)
             try:
                 analysis = an.synthesise(mode, now.strftime("%a %d %b %Y"), q["asof"], digest, news,
-                                         prior, prior_date, rates_items)
+                                         prior, prior_date, rates_items, note["window_start"])
                 note["analysis"] = analysis
                 unverified = audit_numbers(analysis, digest + "\n" + news + "\n" + prior + "\n" + rates_items)
                 if unverified:
