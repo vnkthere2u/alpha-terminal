@@ -16,7 +16,7 @@ SAMPLE = {
                 "evidence": "VIX3M/VIX 0.89", "read": "Hedging demand."}],
     "hidden_signal": {"title": "x", "evidence": "y", "why_consensus_misses": "z"},
     "india_gulf": "INR smoothing.", "watch": [{"trigger": "HY OAS > 450bp", "implication": "Credit event risk."}],
-    "data_caveats": [],
+    "data_caveats": [], "data_prints": [], "key_takeaways": [], "rates_funding": [],
 }
 
 
@@ -182,3 +182,22 @@ def test_stale_edition_is_rebuilt_and_late_cron_exits(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "dubai_now", lambda: now.replace(hour=23))
     monkeypatch.setattr(store, "load_previous", lambda: (_ for _ in ()).throw(AssertionError("ran")))
     assert run.main(["--no-telegram"]) == 0
+
+
+def test_crisp_format_short_and_deduped():
+    import re
+    panel, cot, _ = make()
+    q = run_all(panel, cot)
+    a = dict(SAMPLE)
+    a["data_prints"] = [{"event": "US CPI Nov y/y", "actual": "3.1%", "expected": "3.0%", "prior": "3.2%", "read": "hotter"}]
+    a["key_takeaways"] = ["Gold has decoupled from real yields as central banks keep buying.", "VIX curve inverted: hedging demand high."]
+    a["rates_funding"] = ["Gold has decoupled from real yields as central banks keep buying.", "ADNOC prices $1.5bn 10-year sukuk at T+85."]
+    note = {"mode": "daily", "note_label": "Wed 23 Dec 2026, 06:39 GST", "quant": q, "analysis": a,
+            "gaps": [], "audit": [], "dashboard_url": "https://x.github.io/y/"}
+    t = telegram.format_crisp(note)
+    plain = re.sub(r"<[^>]+>", "", t)
+    assert "exp 3.0%" in plain and "prev 3.2%" in plain and "ADNOC prices" in plain
+    assert plain.count("decoupled") == 1          # duplicate rates item dropped
+    assert len(plain.split()) < 330              # < 2 minutes at ~200 wpm
+    note["analysis"] = None
+    assert "top signals" in telegram.format_crisp(note)

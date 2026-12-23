@@ -56,6 +56,35 @@ def edition_is_current(now) -> bool:
         return True  # unreadable timestamp: do not risk a duplicate brief
 
 
+def rates_funding_items(mode: str, now) -> str:
+    """UAE/GCC issuance, rating and CBUAE headlines plus newly logged deals, for the short brief."""
+    lines = []
+    try:
+        from .rates import fetch_headlines
+        days = 7 if mode == "weekly" else (3 if now.weekday() == 0 else 2)
+        keep = ("bond", "sukuk", "issu", "rating", "upgrade", "downgrade", "outlook", "eibor", "central bank",
+                "cbuae", "prices", "priced", "tranche", "debt sale")
+        for h in fetch_headlines(days=days, per_topic=4):
+            t = h["title"]
+            if any(k in t.lower() for k in keep) and h["topic"] not in ("Federal Reserve rate decision", "Treasury yields auction", "SOFR swap rates"):
+                lines.append(f"[{(h.get('date') or '')[:10]}] {t}")
+    except Exception as e:
+        log.warning("rates headlines unavailable: %s", e)
+    try:
+        import json
+        iss = json.loads((store.DATA / "issuance.json").read_text())
+        cutoff = (now - timedelta(days=10)).strftime("%Y-%m-%d")
+        for d in iss.get("deals", []):
+            if d.get("pricing_date", "") >= cutoff and d.get("check") != "inconsistent":
+                lvl = f"UST+{round(d['spread_bp_ust'])}bp" if d.get("spread_bp_ust") is not None else (
+                    f"{d['reoffer_yield_pct']}%" if d.get("reoffer_yield_pct") else "terms only")
+                size = f" {d['currency']} {d['size_mn']:,.0f}mn" if d.get("size_mn") else ""
+                lines.append(f"[{d['pricing_date']}] DEAL LOG: {d['issuer']}{size} {d['tenor_years']}y {d.get('instrument', 'bond')} at {lvl} ({d.get('rating') or 'n/r'})")
+    except Exception:
+        pass
+    return "\n".join(lines[:25])
+
+
 def news_since(mode: str, now) -> str:
     if mode == "weekly":
         start = now - timedelta(days=7)
@@ -145,11 +174,13 @@ def main(argv=None) -> int:
                 news = "News scan unavailable today."
                 note["gaps"].append("news-scan")
             prior, prior_date = prior_summary(prev)
+            rates_items = rates_funding_items(mode, now)
+            note["rates_items"] = rates_items
             try:
                 analysis = an.synthesise(mode, now.strftime("%a %d %b %Y"), q["asof"], digest, news,
-                                         prior, prior_date)
+                                         prior, prior_date, rates_items)
                 note["analysis"] = analysis
-                unverified = audit_numbers(analysis, digest + "\n" + news + "\n" + prior)
+                unverified = audit_numbers(analysis, digest + "\n" + news + "\n" + prior + "\n" + rates_items)
                 if unverified:
                     note["audit"] = [f"{len(unverified)} figure(s) not traceable to source data: "
                                      + ", ".join(unverified[:10])]
@@ -162,7 +193,8 @@ def main(argv=None) -> int:
         elif not args.no_llm:
             note["gaps"].append("no-gemini-key")
 
-        text = telegram.format_brief(note)
+        fmt = os.getenv("TELEGRAM_FORMAT", "crisp").lower()
+        text = telegram.format_crisp(note) if fmt == "crisp" else telegram.format_brief(note)
         if args.print:
             print(text)
         if not args.no_save:

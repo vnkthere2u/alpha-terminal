@@ -76,7 +76,9 @@ jobs:
           ARGS="--mode ${{ inputs.mode || 'auto' }}"
           if [ "${{ inputs.telegram }}" = "false" ]; then ARGS="$ARGS --no-telegram"; fi
           if [ "${{ inputs.llm }}" = "false" ]; then ARGS="$ARGS --no-llm"; fi
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "push" ] \
+          if [ "${{ startsWith(github.event.head_commit.message, 'test-brief:') }}" = "true" ]; then
+            echo "test-brief: forcing a fresh edition and Telegram send"
+          elif [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "push" ] \
              || [ "${{ inputs.skip_if_done }}" = "true" ] \
              || [ "${{ startsWith(github.event.head_commit.message, 'trigger:') }}" = "true" ]; then
             ARGS="$ARGS --skip-if-done"
@@ -93,7 +95,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ startsWith(github.event.head_commit.message, 'trigger:') }}" != "true" ]; then
+          if [ "${{ contains(github.event.head_commit.message, '[rates]') }}" = "true" ]; then
             python -m engine.rates --force
           else
             python -m engine.rates
