@@ -109,7 +109,8 @@ def _crisp_tape(q: dict, weekly: bool) -> str:
         if not r:
             continue
         v = r.get(key)
-        chg = "" if v is None else (f" {v * 1e4:+.0f}bp" if r["is_rate"] else f" {v * 100:+.1f}%")
+        # rate/spread changes are stored in percentage points: x100 = basis points
+        chg = "" if v is None else (f" {v * 100:+.0f}bp" if r["is_rate"] else f" {v * 100:+.1f}%")
         out.append(f"{SHORT[k]} {r['last_fmt']}{chg}")
     return " · ".join(out)
 

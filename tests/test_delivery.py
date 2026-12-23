@@ -199,5 +199,7 @@ def test_crisp_format_short_and_deduped():
     assert "exp 3.0%" in plain and "prev 3.2%" in plain and "ADNOC prices" in plain
     assert plain.count("decoupled") == 1          # duplicate rates item dropped
     assert len(plain.split()) < 330              # < 2 minutes at ~200 wpm
+    ust = next(r for r in q["snapshot"] if r["key"] == "UST10Y")
+    assert f"{ust['d1'] * 100:+.0f}bp" in plain   # rate change shown in bp, not x100
     note["analysis"] = None
     assert "top signals" in telegram.format_crisp(note)
