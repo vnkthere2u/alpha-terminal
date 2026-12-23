@@ -1,38 +1,21 @@
-"""Probe 2: SOFR/FF futures depth on Yahoo and CBUAE EIBOR table layout."""
+"""Probe 3: find the CBUAE EIBOR data source."""
 import re
 import requests
-import yfinance as yf
-
-codes = "FGHJKMNQUVXZ"
-print("SR3 quarterly strip:")
-for y in range(26, 33):
-    for m in "HMUZ":
-        t = f"SR3{m}{y}.CME"
-        try:
-            h = yf.Ticker(t).history(period="5d")
-            v = f"{h['Close'].iloc[-1]:.4f} vol={int(h['Volume'].iloc[-1])}" if not h.empty else "empty"
-        except Exception as e:
-            v = "ERR"
-        print(t, v)
-print("ZQ monthly:")
-for y in (26, 27, 28):
-    for m in codes:
-        t = f"ZQ{m}{y}.CBT"
-        try:
-            h = yf.Ticker(t).history(period="5d")
-            v = f"{h['Close'].iloc[-1]:.4f}" if not h.empty else "empty"
-        except Exception:
-            v = "ERR"
-        print(t, v)
-r = requests.get("https://www.centralbank.ae/en/forex-eibor/eibor-rates/", headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
-html = r.text
-for kw in ["Overnight", "1 Week", "1 Month", "3 Months", "6 Months", "12 Months", "1 Year", "EIBOR"]:
-    for mt in list(re.finditer(re.escape(kw), html))[:3]:
-        s = html[max(0, mt.start()-150): mt.end()+400]
-        print("=== ", kw, ":", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " | ", s))[:500])
-i = html.find("<table")
-print("TABLES", html.count("<table"))
-while i != -1 and i < len(html):
-    j = html.find("</table>", i)
-    print("---TABLE---", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " | ", html[i:j]))[:1500])
-    i = html.find("<table", j)
+H = {"User-Agent": "Mozilla/5.0"}
+html = requests.get("https://www.centralbank.ae/en/forex-eibor/eibor-rates/", headers=H, timeout=30).text
+for pat in [r"https?://[^\"' ]*(?:api|json|ajax|umbraco|eibor|Eibor)[^\"' ]*", r"/umbraco/[^\"' ]+", r"data-[a-z-]*url=\"[^\"]+\"", r"fetch\([^)]{0,200}\)", r"url\s*:\s*['\"][^'\"]+['\"]"]:
+    ms = sorted(set(re.findall(pat, html)))
+    print("PATTERN", pat, len(ms))
+    for m in ms[:40]:
+        print("  ", m[:220])
+for kw in ["eibor", "EIBOR", "Overnight", "overnight", "O/N", "Tenor", "tenor"]:
+    idx = [m.start() for m in re.finditer(kw, html)][:4]
+    for i in idx:
+        print("CTX", kw, re.sub(r"\s+", " ", html[max(0, i-200): i+300])[:500])
+for u in ["https://www.centralbank.ae/umbraco/Surface/Eibor/GetEiborData",
+          "https://www.centralbank.ae/umbraco/surface/eiborrates/getdata",
+          "https://www.centralbank.ae/en/forex-eibor/eibor-rates/?format=json"]:
+    try:
+        r = requests.get(u, headers=H, timeout=20); print("TRY", u, r.status_code, r.text[:300].replace("\n", " "))
+    except Exception as e:
+        print("TRY", u, "ERR", e)
