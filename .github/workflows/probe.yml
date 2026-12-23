@@ -19,5 +19,9 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -m engine.rates --force --no-llm
-          echo "B64START"; gzip -c docs/data/rates.json | base64 -w0; echo; echo "B64END"
+          python - <<'PY'
+          import requests, json
+          r = requests.get("https://www.treasurydirect.gov/TA_WS/securities/auctioned", params={"format":"json","type":"Note","pagesize":2}, headers={"User-Agent":"Mozilla/5.0"}, timeout=30).json()
+          x = r[0]
+          print("KEYS", json.dumps({k: v for k, v in x.items() if v not in ("", None)}, indent=0)[:4000])
+          PY
