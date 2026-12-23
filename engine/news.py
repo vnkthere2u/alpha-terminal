@@ -6,6 +6,7 @@ grounding (when the free tier allows it) adds detail on top.
 
 from __future__ import annotations
 
+import html
 import logging
 import re
 import xml.etree.ElementTree as ET
@@ -42,6 +43,23 @@ CB_FEEDS = {
 }
 
 
+# Feeds that carry article text (not just titles): give the AI real figures even when web search
+# is unavailable. investingLive publishes data releases as actual vs expected.
+RICH_FEEDS = {
+    "investingLive": ("https://investinglive.com/feed/", 15),
+    "CNBC Economy": ("https://www.cnbc.com/id/20910258/device/rss/rss.html", 10),
+    "CNBC Markets": ("https://www.cnbc.com/id/10000664/device/rss/rss.html", 8),
+    "CNBC World": ("https://www.cnbc.com/id/100727362/device/rss/rss.html", 8),
+    "MarketWatch": ("https://feeds.content.dowjones.io/public/rss/mw_topstories", 8),
+    "Investing.com Economy": ("https://www.investing.com/rss/news_14.rss", 8),
+    "Investing.com Central banks": ("https://www.investing.com/rss/news_95.rss", 8),
+    "FT Markets": ("https://www.ft.com/markets?format=rss", 10),
+    "The National (UAE)": ("https://www.thenationalnews.com/arc/outboundfeeds/rss/category/business/?outputType=xml", 12),
+    "Economic Times Markets": ("https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms", 8),
+    "OilPrice": ("https://oilprice.com/rss/main", 6),
+}
+
+
 def _gnews_url(q: str, days: int) -> str:
     return (f"https://news.google.com/rss/search?q={quote_plus(q + f' when:{days}d')}"
             "&hl=en-US&gl=US&ceid=US:en")
@@ -66,12 +84,14 @@ def _parse(xml_text: str, source_hint: str) -> list[dict]:
         except Exception:
             dt = None
         src = fields.get("source") or source_hint
+        raw = fields.get("description") or fields.get("summary") or fields.get("encoded") or ""
+        summary = " ".join(re.sub(r"<[^>]+>", " ", html.unescape(raw)).split())
         if title:
-            out.append({"title": re.sub(r"\s+", " ", title), "source": src, "date": dt})
+            out.append({"title": re.sub(r"\s+", " ", title), "source": src, "date": dt, "summary": summary[:900]})
     return out
 
 
-def headlines(days: int = 2, per_topic: int = 6, max_items: int = 70) -> list[dict]:
+def headlines(days: int = 2, per_topic: int = 5, max_items: int = 110) -> list[dict]:
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     items: list[dict] = []
     for q in TOPICS:
@@ -88,6 +108,13 @@ def headlines(days: int = 2, per_topic: int = 6, max_items: int = 70) -> list[di
                 items += [dict(i, source=name) for i in _parse(r.text, name)[:8]]
         except Exception as e:
             log.warning("feed %s: %s", name, e)
+    for name, (url, n) in RICH_FEEDS.items():
+        try:
+            r = requests.get(url, headers=UA, timeout=20)
+            if r.ok:
+                items += [dict(i, source=name) for i in _parse(r.content.decode(r.encoding or "utf-8", "replace"), name)[:n]]
+        except Exception as e:
+            log.warning("feed %s: %s", name, e)
     seen, out = set(), []
     for i in sorted(items, key=lambda x: x["date"] or cutoff, reverse=True):
         if i["date"] and i["date"] < cutoff:
@@ -101,5 +128,9 @@ def headlines(days: int = 2, per_topic: int = 6, max_items: int = 70) -> list[di
 
 
 def as_text(items: list[dict]) -> str:
-    return "\n".join(f"[{i['date'].strftime('%d %b %H:%M') if i['date'] else '?'}] {i['title']} ({i['source']})"
-                     for i in items)
+    def one(i):
+        head = f"[{i['date'].strftime('%Y-%m-%d %H:%M') if i['date'] else '?'}] {i['title']} ({i['source']})"
+        summ = i.get("summary") or ""
+        lim = 650 if i["source"] == "investingLive" else 260
+        return head + (f" — {summ[:lim]}" if summ and summ[:60] not in i["title"] else "")
+    return "\n".join(one(i) for i in items)

@@ -16,7 +16,7 @@ SAMPLE = {
                 "evidence": "VIX3M/VIX 0.89", "read": "Hedging demand."}],
     "hidden_signal": {"title": "x", "evidence": "y", "why_consensus_misses": "z"},
     "india_gulf": "INR smoothing.", "watch": [{"trigger": "HY OAS > 450bp", "implication": "Credit event risk."}],
-    "data_caveats": [], "data_prints": [], "key_takeaways": [], "rates_funding": [],
+    "data_caveats": [], "wire": [], "bottom_line_short": "", "rates_funding": [],
 }
 
 
@@ -189,21 +189,28 @@ def test_crisp_format_short_and_deduped():
     panel, cot, _ = make()
     q = run_all(panel, cot)
     a = dict(SAMPLE)
-    a["data_prints"] = [{"event": "US consumer prices (CPI), Nov, y/y", "actual": "3.1%", "expected": "3.0%", "prior": "3.2%", "read": "hotter", "date": "2026-12-22"},
-                        {"event": "Old print", "actual": "1%", "expected": "", "prior": "", "read": "", "date": "2026-11-01"}]
-    a["key_takeaways"] = ["Gold has decoupled from real yields as central banks keep buying.", "Brent crude fell 2% as inventories rose."]
-    a["rates_funding"] = [{"text": "Gold has decoupled from real yields as central banks keep buying.", "date": "2026-12-22"},
-                          {"text": "ADNOC prices $1.5bn 10-year sukuk at T+85.", "date": "2026-12-22"},
+    corpus = ("[2026-12-22] US core PCE price index Nov 2.9% y/y vs 2.9% expected, prior 2.8% (investingLive)\n"
+              "[2026-12-22] Brent crude fell 2.1% to $90.61 on rising US inventories (OilPrice)\n"
+              "[2026-12-22] ADNOC prices $1.5bn 10-year sukuk at 85bp over Treasuries (The National)")
+    a["wire"] = [
+        {"region": "US", "kind": "data", "date": "2026-12-22", "source": "investingLive", "fact": "US core PCE Nov 2.9% vs 2.9% expected, 2.8% prior", "why": "No relief for bonds"},
+        {"region": "US", "kind": "data", "date": "2026-12-22", "source": "x", "fact": "US core PCE Nov 2.9% y/y vs 2.9% expected, 2.8% prior again", "why": "dup"},
+        {"region": "Europe", "kind": "central bank", "date": "2026-12-22", "source": "x", "fact": "ECB raised rates to 2.75%", "why": "invented"},
+        {"region": "Commodities", "kind": "markets", "date": "2026-12-22", "source": "OilPrice", "fact": "Brent crude fell 2.1% to $90.61 on rising US inventories", "why": "Eases inflation pressure"},
+        {"region": "Asia", "kind": "markets", "date": "2026-11-01", "source": "x", "fact": "Old story", "why": ""}]
+    a["bottom_line_short"] = "Inflation is steady but not falling, so rate cuts stay on hold."
+    a["rates_funding"] = [{"text": "ADNOC prices $1.5bn 10-year sukuk at 85bp over Treasuries.", "date": "2026-12-22"},
                           {"text": "Stale deal from last month.", "date": "2026-11-20"}]
     note = {"mode": "daily", "note_label": "Wed 23 Dec 2026, 06:39 GST", "quant": q, "analysis": a, "window_start": "2026-12-22",
-            "gaps": [], "audit": [], "dashboard_url": "https://x.github.io/y/"}
+            "_corpus": corpus, "gaps": [], "audit": [], "dashboard_url": "https://x.github.io/y/"}
     t = telegram.format_crisp(note)
     plain = re.sub(r"<[^>]+>", "", t)
-    assert "expected 3.0%" in plain and "previous 3.2%" in plain and "ADNOC prices" in plain
-    assert "Old print" not in plain and "Stale deal" not in plain   # older than the window
-    assert plain.count("decoupled") == 1                            # duplicate rates item dropped
+    assert "2.9% vs 2.9% expected" in plain and "Brent crude fell" in plain and "ADNOC prices" in plain
+    assert "ECB raised" not in plain          # number not in the source text -> dropped
+    assert "Old story" not in plain and "Stale deal" not in plain
+    assert plain.count("core PCE") == 1        # duplicate event dropped
     tape = plain.split("Other markets")[1]
-    assert "Gold" not in tape and "Brent" not in tape               # already quoted above
-    assert len(plain.split()) < 330 and len(t) <= telegram.LIMIT   # < 2 minutes, one message
+    assert "Brent" not in tape                 # already quoted above
+    assert len(plain.split()) < 330 and len(t) <= telegram.LIMIT
     note["analysis"] = None
     assert "Top market signals" in telegram.format_crisp(note)

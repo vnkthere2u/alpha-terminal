@@ -137,63 +137,84 @@ def _crisp_tape(q: dict, weekly: bool, body: str) -> str:
     return " · ".join(out)
 
 
+def _traceable(text: str, corpus: str | None) -> bool:
+    """Every material number in `text` must appear in the source news text (guards against
+    invented or mis-remembered figures). Small counts and years are ignored."""
+    if not corpus:
+        return True
+    from .analyst import _nums
+    pool = {abs(x) for x in _nums(corpus)}
+    for x in {abs(v) for v in _nums(text)}:
+        if (x < 10 and x == int(x)) or (1900 <= x <= 2100 and x == int(x)):
+            continue
+        if not any(abs(x - y) <= max(0.011, 0.005 * y) for y in pool):
+            return False
+    return True
+
+
 def format_crisp(note: dict) -> str:
-    """Short Telegram brief (< 2 min read): regime, latest data prints, 2 takeaways,
-    rates & funding items, and a tape of markets not already mentioned. Always one message."""
+    """Short Telegram brief (< 2 min read), always one message:
+    theme -> what happened (distinct wire items across regions) -> bottom line ->
+    rates & funding (if new) -> other markets not already mentioned."""
     a, q = note.get("analysis"), note["quant"]
     weekly = note["mode"] == "weekly"
     since = note.get("window_start")
-    head = "Weekly" if weekly else "Daily"
-    lines = [f"<b>📊 AlphaTerminal · {head}</b> <i>{esc(note['note_label'].split(',')[0])} · data to {esc(q['asof'])} close</i>"]
+    corpus = note.get("_corpus")
+    lines = [f"<b>📊 AlphaTerminal · {'Weekly' if weekly else 'Daily'}</b> "
+             f"<i>{esc(note['note_label'].split(',')[0])} · data to {esc(q['asof'])} close</i>"]
     body_text = ""
     if a:
-        rg = a["regime"]
-        lines.append(f"🧭 <b>{esc(_clip(rg['label'], 70))}</b>\n{esc(_clip(rg['one_liner'], 200))}")
-        body_text += rg["label"] + " " + rg["one_liner"]
-        prints = [d for d in a.get("data_prints", []) if d.get("event") and d.get("actual") and _recent(d.get("date"), since)][:5]
-        if prints:
-            rows = []
-            for d in prints:
-                vs = [f"expected {esc(d['expected'])}"] if d.get("expected") else []
-                if d.get("prior"):
-                    vs.append(f"previous {esc(d['prior'])}")
-                dt = _short_date(d.get("date"))
-                rows.append(f"• <b>{esc(_clip(d['event'], 55))}</b>{' (' + dt + ')' if dt else ''}: {esc(d['actual'])}"
-                            + (f" vs {', '.join(vs)}" if vs else "")
-                            + (f". {esc(_clip(d['read'], 90))}" if d.get("read") else ""))
-                body_text += " " + d["event"] + " " + d.get("read", "")
-            lines.append("📈 <b>Latest data</b>\n" + "\n".join(rows))
-        takes = [t for t in a.get("key_takeaways", []) if t][:2] or a.get("bottom_line", [])[:2]
-        if takes:
-            lines.append("⚡ <b>Key takeaways</b>\n" + "\n".join(f"• {esc(_clip(t, 260))}" for t in takes))
-            body_text += " " + " ".join(takes)
-        seen = set().union(*[_words(t) for t in takes]) if takes else set()
-        seen |= set().union(*[_words(d.get("event", "") + " " + d.get("read", "")) for d in prints]) if prints else set()
+        lines.append(f"🧭 <b>{esc(_clip(a['regime']['label'], 90))}</b>")
+        body_text += a["regime"]["label"]
+        items, seen, per_region = [], set(), {}
+        for w in a.get("wire", []):
+            fact, why = w.get("fact", ""), w.get("why", "")
+            words = _words(fact)
+            reg = w.get("region") or "Global"
+            if not words or not _recent(w.get("date"), since) or not _traceable(fact, corpus):
+                continue
+            if seen and len(words & seen) / len(words) >= 0.5:
+                continue  # same event as an earlier item
+            if per_region.get(reg, 0) >= 2 or len(items) >= 7:
+                continue
+            per_region[reg] = per_region.get(reg, 0) + 1
+            seen |= words
+            dt = _short_date(w.get("date"))
+            items.append(f"• <b>{esc(reg)}:</b> {esc(_clip(fact, 220))}"
+                         + (f" <i>— {esc(_clip(why, 110))}</i>" if why else "")
+                         + (f" ({dt})" if dt else ""))
+            body_text += " " + fact + " " + why
+        if items:
+            lines.append("🌍 <b>What happened</b>\n" + "\n".join(items))
+        bl = a.get("bottom_line_short") or (a.get("bottom_line") or [""])[0]
+        if bl and _traceable(bl, corpus + "\n" + body_text if corpus else None):
+            lines.append(f"⚡ <b>Bottom line:</b> {esc(_clip(bl, 230))}")
+            body_text += " " + bl
         rf = []
         for item in a.get("rates_funding", [])[:2]:
             t = item.get("text", "") if isinstance(item, dict) else str(item)
             d = item.get("date", "") if isinstance(item, dict) else ""
             w = _words(t)
-            if not w or not _recent(d, since) or len(w & seen) / len(w) >= 0.5:
-                continue  # stale, empty or a near-duplicate of a takeaway/print
+            if not w or not _recent(d, since) or not _traceable(t, corpus) or len(w & seen) / len(w) >= 0.5:
+                continue
             dt = _short_date(d)
             rf.append(f"• {esc(_clip(t, 200))}{' (' + dt + ')' if dt else ''}")
             seen |= w
             body_text += " " + t
         if rf:
             lines.append("🏦 <b>Rates &amp; funding</b>\n" + "\n".join(rf))
-    else:
+    if not a or len(lines) <= 2:
         sigs = q["signals"][:3]
-        lines.append("⚠ <i>AI summary unavailable today. Top market signals:</i>\n" + "\n".join(
+        lines.append("⚠ <i>News summary unavailable today. Top market signals:</i>\n" + "\n".join(
             f"• {esc(_clip(s['title'], 120))}" for s in sigs))
-        body_text = " ".join(s["title"] for s in sigs)
+        body_text += " " + " ".join(s["title"] for s in sigs)
     tape = _crisp_tape(q, weekly, body_text)
     if tape:
         lines.append(f"📉 <b>Other markets ({'1w' if weekly else '1d'})</b>\n<code>{esc(tape)}</code>")
     if note.get("dashboard_url"):
         lines.append(f'<a href="{esc(note["dashboard_url"])}">Full brief &amp; Rates page →</a>')
     text = "\n\n".join(lines)
-    if len(text) > LIMIT:  # keep it one message: drop the tape, then trim takeaways
+    if len(text) > LIMIT:  # keep it one message
         text = "\n\n".join(l for l in lines if "Other markets" not in l)[:LIMIT]
     return text
 
