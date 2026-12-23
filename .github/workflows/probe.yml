@@ -17,5 +17,12 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -m engine.issuance --no-llm
-          echo "B64START"; gzip -c docs/data/issuance.json | base64 -w0; echo; echo "B64END"
+          python - <<'PY'
+          from engine import issuance as I
+          hs = I.issuer_headlines([n for n, *_ in I.ISSUERS][:12])
+          print("N", len(hs))
+          import re
+          for h in hs:
+              if re.search(r"(?i)\d+[- ]?year|bps|basis|T\+|%", h["title"]):
+                  print("H", (h["date"] or "")[:10], h["title"][:180])
+          PY
