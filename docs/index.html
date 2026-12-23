@@ -91,12 +91,20 @@ footer{margin:28px 0 8px;font-size:12px;color:var(--muted)}
 nav.tabs{display:flex;gap:4px;margin:0 0 12px;border-bottom:1px solid var(--border);overflow-x:auto}
 nav.tabs a{padding:8px 12px;text-decoration:none;color:var(--ink-2);font-weight:600;font-size:13px;border-bottom:2px solid transparent;white-space:nowrap}
 nav.tabs a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--series-1)}
+
+.brand .byline{display:block;font-size:12px;font-weight:600;color:var(--series-1);letter-spacing:.2px;margin-top:1px}
+:root{--page-bg:radial-gradient(circle at 1px 1px,rgba(30,58,95,.07) 1px,transparent 0) 0 0/22px 22px,linear-gradient(180deg,#e8eef6 0px,#f3f6fa 260px,#f7f8fa 100%);--surface:#ffffff}
+:root[data-theme="dark"]{--page-bg:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--page-bg:none}}
+body{background:var(--page-bg),var(--page);background-attachment:fixed}
+.card{box-shadow:0 1px 2px rgba(16,24,40,.04)}
+header{padding:4px 0 6px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div class="brand">AlphaTerminal<small id="subtitle">Macro regime monitor</small></div>
+    <div class="brand">AlphaTerminal<span class="byline">Created by Vinayak CA, CFA</span><small id="subtitle">Macro regime monitor</small></div>
     <div class="controls">
       <label class="small muted" for="dateSel">Edition</label>
       <select id="dateSel" aria-label="Choose edition"></select>

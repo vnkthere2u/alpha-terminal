@@ -106,3 +106,26 @@ def test_eibor_validation_rejects_bad_values():
     bad = '{"fixing_date":"%s","source":"x","ON":9.1,"1W":9.2,"1M":-1,"3M":-1,"6M":-1,"12M":-1}' % today
     assert R.fetch_eibor_llm(FakeAn(good), 0.0417)["rates"]["3M"] == 0.043
     assert R.fetch_eibor_llm(FakeAn(bad), 0.0417) is None
+
+
+def test_issuance_clean_validate_and_fit():
+    from engine import issuance as I
+    idx = pd.bdate_range("2023-01-01", "2026-12-22")
+    f = pd.DataFrame({k: 4.0 + 0.02 * t for k, t in {"1Y": 1, "2Y": 2, "5Y": 5, "7Y": 7, "10Y": 10, "30Y": 30}.items()}, index=idx)
+    u = I.USTHistory(f, {"1Y": 1, "2Y": 2, "5Y": 5, "7Y": 7, "10Y": 10, "30Y": 30})
+    good = I.validate(I.clean_deal({"issuer": "Abu Dhabi National Oil Company", "pricing_date": "2025-05-14", "currency": "USD",
+                                    "tenor_years": 10, "reoffer_yield_pct": 5.0, "spread_bp": 80, "rating": "Aa2", "source": "r"}), u)
+    assert good["issuer"] == "ADNOC" and good["rating"] == "AA" and good["check"] == "verified"
+    bad = I.validate(I.clean_deal({"issuer": "Aldar", "pricing_date": "2024-03-10", "currency": "USD", "tenor_years": 10,
+                                   "reoffer_yield_pct": 9.9, "spread_bp": 90, "source": "x"}), u)
+    assert bad["check"] == "inconsistent"
+    assert I.clean_deal({"issuer": "X", "pricing_date": "2099-01-01", "tenor_years": 5, "coupon_pct": 4}) is None
+    deals = [dict(good, tenor_years=t, spread_bp_ust=s, id=str(t)) for t, s in ((3, 55), (5, 65), (10, 80), (30, 110))]
+    fit = I.fit_curves(deals + [bad], date(2026, 12, 23))["AA"]
+    assert fit["n"] == 4 and fit["b"] > 0
+
+
+def test_issuance_headline_regex():
+    from engine import issuance as I
+    d = I._regex_deals([{"title": "ADNOC prices $1.5 billion 10-year bond at 85 bps over Treasuries", "date": "2025-05-14", "source": "R"}])
+    assert d and d[0]["tenor_years"] == 10 and d[0]["spread_bp"] == 85 and d[0]["size_mn"] == 1500

@@ -106,6 +106,15 @@ If that step fails, the brief, Telegram and the main dashboard are unaffected.
 - **Correlations:** UST vs Brent, UST vs dollar, EMEA spreads vs Brent, EM spreads vs UST, and more.
 - **News and desk note:** headlines on UAE/GCC issuance and EIBOR, plus a Gemini desk note.
 
+- **UAE issuance comparables:** a deal log of where UAE issuers have priced bonds and sukuk, by tenor,
+  rating and sector (`engine/issuance.py` → `docs/data/issuance.json`).
+  - **Sources:** Gemini web search backfills about 24 issuers a few at a time (resuming where it
+    stopped), and new pricings are added daily from search and news headlines.
+  - **Checks:** each deal is checked against the UST curve on its pricing date (verified, derived,
+    inconsistent or terms only). Inconsistent deals are excluded from the fitted curve.
+  - **Curve:** a fit of spread = a + b·ln(tenor) per rating group, which the pricer can use as its
+    credit-spread basis.
+
 **Not available free:** live quotes for individual GRE bonds, AED IRS beyond 1Y, dealer
 swaption/cap vols and order-book depth. The page uses clearly labelled model estimates instead,
 and the pricer accepts your own observed levels. EIBOR is fetched by web search and validated

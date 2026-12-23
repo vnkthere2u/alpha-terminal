@@ -5,6 +5,9 @@
   const app = $("#app");
   const root = document.documentElement;
   let R = null;
+  let ISS = null; // UAE deal log (data/issuance.json)
+  const RGROUP = (r) => (!r ? "Other" : r.startsWith("AA") || r === "AAA" ? "AA" : r.startsWith("BBB") ? "BBB" : r.startsWith("A") ? "A" : "Other");
+  const compsSpread = (rating, t) => { const g = RGROUP(rating), f = ISS && ISS.fits && ISS.fits[g]; return f ? { v: f.a + f.b * Math.log(Math.max(t, 0.5)), n: f.n, rmse: f.rmse_bp, g } : null; };
 
   // ── DOM helpers (all text via textContent) ──
   function el(tag, attrs, ...kids) {
@@ -32,9 +35,10 @@
     set(k, v) { try { localStorage.setItem("rf-" + k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } } };
 
   // ── Theme ──
+  root.dataset.theme = "light"; // light by default; the toggle remembers a choice
   try { const t = localStorage.getItem("at-theme"); if (t) root.dataset.theme = t; } catch (e) { /* ignore */ }
   $("#themeBtn").addEventListener("click", () => {
-    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    const dark = root.dataset.theme === "dark";
     root.dataset.theme = dark ? "light" : "dark";
     try { localStorage.setItem("at-theme", root.dataset.theme); } catch (e) { /* ignore */ }
     drawCharts();
@@ -123,7 +127,7 @@
     wrap.appendChild(tip);
     const series = (opts.series || []).filter((s) => s.pts && s.pts.length > 1);
     if (!series.length) { wrap.appendChild(el("p", { class: "muted small" }, "No data.")); return wrap; }
-    if (series.length > 1) wrap.prepend(el("div", { class: "legend" }, series.map((s, i) => el("span", null, el("i", { class: s.dash ? "dash" : "", style: `border-top-color:var(${s.color || "--c" + (i + 1)})` }), s.name))));
+    if (series.length > 1) wrap.prepend(el("div", { class: "legend" }, series.map((s, i) => el("span", null, s.markersOnly ? el("i", { style: `width:9px;height:9px;border:0;border-radius:50%;background:var(${s.color || "--c" + (i + 1)})` }) : el("i", { class: s.dash ? "dash" : "", style: `border-top-color:var(${s.color || "--c" + (i + 1)})` }), s.name))));
     charts.push(() => draw(wrap, tip, series, opts));
     return wrap;
   }
@@ -157,6 +161,10 @@
       const solid = s.dashFrom != null ? pts.filter((p) => p[0] <= s.dashFrom) : pts;
       const dashed = s.dashFrom != null ? pts.filter((p) => p[0] >= (solid.length ? solid[solid.length - 1][0] : xmin)) : [];
       const path = (arr) => arr.map((p, k) => (k ? "L" : "M") + X(p[0]).toFixed(1) + "," + Yp(p[1]).toFixed(1)).join("");
+      if (s.markersOnly) {
+        s.pts.forEach((p, k) => { const c = svgEl("circle", { cx: X(X0(p[0])), cy: Yp(p[1]), r: 5, fill: col, "fill-opacity": 0.85, stroke: css("--surface"), "stroke-width": 1.5 }); const tt = svgEl("title", {}); tt.textContent = (s.labels && s.labels[k]) || ""; c.appendChild(tt); svg.appendChild(c); });
+        return;
+      }
       if (solid.length > 1) svg.appendChild(svgEl("path", { d: path(solid), fill: "none", stroke: col, "stroke-width": 2, "stroke-linejoin": "round", "stroke-dasharray": s.dash ? "5 4" : "" }));
       if (dashed.length > 1) svg.appendChild(svgEl("path", { d: path(dashed), fill: "none", stroke: col, "stroke-width": 2, "stroke-dasharray": "5 4" }));
       (s.markers ? pts : []).forEach((p) => svg.appendChild(svgEl("circle", { cx: X(p[0]), cy: Yp(p[1]), r: 3.5, fill: col, stroke: css("--surface"), "stroke-width": 2 })));
@@ -304,7 +312,7 @@
   // ── Pricing & hedge solver ──
   const STD_SWAP = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30], UST_BENCH = [2, 3, 5, 7, 10, 20, 30];
   function solverSection() {
-    const st = Object.assign({ tenor: 7, ccy: "USD", issuer: "ADNOC", rating: "AA", instr: "fixed", amount: 500, months: 0, nic: 10, adj: R.credit.em_hg_premium_bp != null ? R.credit.em_hg_premium_bp : 0, spreadOv: "", aedBasisBp: store.get("aedBasisBp", ""), certainty: "high", view: "neutral", obs: "" }, store.get("solver", {}));
+    const st = Object.assign({ tenor: 7, ccy: "USD", issuer: "ADNOC", rating: "AA", instr: "fixed", amount: 500, months: 0, nic: 10, adj: R.credit.em_hg_premium_bp != null ? R.credit.em_hg_premium_bp : 0, spreadOv: "", aedBasisBp: store.get("aedBasisBp", ""), certainty: "high", view: "neutral", obs: "", csrc: "model" }, store.get("solver", {}));
     const out = el("div");
     const inp = (lab, key, type, attrs, opts) => {
       const ctl = type === "select" ? el("select", { "aria-label": lab }, opts.map(([v, t]) => el("option", { value: v }, t))) : el("input", Object.assign({ type, "aria-label": lab }, attrs || {}));
@@ -322,6 +330,7 @@
       inp("Months until pricing / drawdown", "months", "number", { min: 0, max: 36, step: 1 }),
       inp("New-issue concession (bp)", "nic", "number", { step: 1 }),
       inp("GCC/GRE adjustment (bp)", "adj", "number", { step: 1 }),
+      inp("Credit spread basis", "csrc", "select", null, [["model", "Index model (rating grid)"], ["comps", "UAE issuance comps curve"]]),
       inp("Observed spread vs UST (bp, optional)", "obs", "number", { step: 1 }),
       inp("Swap spread beyond futures (bp, optional)", "spreadOv", "number", { step: 1 }),
       inp("AED basis over SOFR (bp, optional)", "aedBasisBp", "number", { step: 1 }),
@@ -333,7 +342,9 @@
       let swap = S ? S.par(T) : null, swapFwd = S ? S.par(T, fs) : null, ann = S ? S.ann(T, fs) : null;
       if (S && st.spreadOv !== "" && T >= S.estFrom) { const adjS = Number(st.spreadOv) / 1e4 - S.spreadEnd / 1e4; swap += adjS; swapFwd += adjS; }
       const ab = aedBasis();
-      const g = st.obs !== "" && st.obs != null ? Number(st.obs) : creditSpread(st.rating, T) + Number(st.adj || 0);
+      const comps = compsSpread(st.rating, T);
+      const useComps = st.csrc === "comps" && comps;
+      const g = st.obs !== "" && st.obs != null ? Number(st.obs) : useComps ? comps.v : creditSpread(st.rating, T) + Number(st.adj || 0);
       const fwdPrem = swapFwd != null ? swapFwd - swap : 0;
       const ustFwd = ust + fwdPrem;
       const allIn = ustFwd + (g + Number(st.nic || 0)) / 1e4;
@@ -350,7 +361,8 @@
       const cards = [
         ["UST yield (interp.)", pct(ust, 3), stdBench ? "on-the-run benchmark tenor" : `interpolated between ${lo || "—"}Y and ${hi || "—"}Y`],
         ["SOFR OIS swap" + (fs ? ` (${st.months}M fwd)` : ""), swapFwd != null ? pct(swapFwd, 3) : "—", S && T >= S.estFrom ? "estimate (beyond futures strip)" : "futures-implied"],
-        ["Credit spread vs UST", Math.round(g) + "bp", st.obs !== "" && st.obs != null ? "your observed level" : `model: ${st.rating} grid + ${st.adj}bp GCC adj.`],
+        ["Credit spread vs UST", Math.round(g) + "bp", st.obs !== "" && st.obs != null ? "your observed level" : useComps ? `UAE ${comps.g} comps curve (n=${comps.n}, ±${comps.rmse}bp)` : `model: ${st.rating} grid + ${st.adj}bp GCC adj.` + (st.csrc === "comps" && !comps ? " (no comps curve for this rating yet)" : "")],
+        ["UAE comps-implied spread", comps ? Math.round(comps.v) + "bp" : "—", comps ? `fit to ${comps.n} UAE ${comps.g}-range deals; model gives ${Math.round(creditSpread(st.rating, T) + Number(st.adj || 0))}bp` : "not enough verified deals for this rating yet"],
         ["All-in fixed yield (USD)", pct(allIn, 3), `UST${fs ? " fwd" : ""} + spread + ${st.nic}bp NIC`],
         ["Floating equivalent", iSpread != null ? "SOFR + " + Math.round(iSpread * 1e4) + "bp" : "—", "spread over SOFR swaps (I-spread)"],
         ["AED fixed (est.)", aedAllIn != null ? pct(aedAllIn, 3) : "—", ab.v != null ? `AED IRS ${pct(aedSwap, 3)} + I-spread; basis ${Math.round(ab.v * 1e4)}bp (${ab.src})` : "needs EIBOR or a basis override"],
@@ -428,6 +440,46 @@
       el("p", { class: "note" }, "Option values use the Bachelier (normal) model with MOVE as a flat normal-vol proxy, not dealer swaption/cap vols: treat as indicative and get dealer quotes before executing."));
   }
 
+  function issuanceSection() {
+    const deals = (ISS && ISS.deals) || [];
+    const st = Object.assign({ lb: "24", ccy: "USD", grp: "All", sector: "All", qual: "checked" }, store.get("iss", {}));
+    const holder = el("div");
+    const sectors = ["All", ...Array.from(new Set(deals.map((d) => d.sector))).sort()];
+    const sel = (lab, key, opts) => { const c = el("select", { "aria-label": lab }, opts.map(([v, t]) => el("option", { value: v }, t))); c.value = st[key]; c.addEventListener("input", () => { st[key] = c.value; store.set("iss", st); draw(); drawCharts(); }); return el("label", null, lab, c); };
+    const filters = el("div", { class: "form" },
+      sel("Look-back", "lb", [["12", "12 months"], ["24", "24 months"], ["all", "All"]]),
+      sel("Currency", "ccy", [["USD", "USD"], ["all", "All currencies"]]),
+      sel("Rating group", "grp", [["All", "All"], ["AA", "AA range"], ["A", "A range"], ["BBB", "BBB range"]]),
+      sel("Sector", "sector", sectors.map((x) => [x, x])),
+      sel("Data quality", "qual", [["checked", "Verified / derived only"], ["all", "Include unverified"]]));
+    function draw() {
+      const cutoff = st.lb === "all" ? "0000" : new Date(Date.now() - Number(st.lb) * 30.44 * 864e5).toISOString().slice(0, 10);
+      const rows = deals.filter((d) => d.pricing_date >= cutoff && (st.ccy === "all" || d.currency === st.ccy) && (st.grp === "All" || RGROUP(d.rating) === st.grp)
+        && (st.sector === "All" || d.sector === st.sector) && (st.qual === "all" ? d.check !== "inconsistent" : /verified|derived/.test(d.check || "")));
+      const groups = ["AA", "A", "BBB", "Other"], col = { AA: "--c1", A: "--c2", BBB: "--c3", Other: "--c4" };
+      const series = [];
+      groups.forEach((g) => { const ds = rows.filter((d) => RGROUP(d.rating) === g && d.spread_bp_ust != null); if (ds.length) series.push({ name: `${g} deals (${ds.length})`, markersOnly: true, color: col[g], pts: ds.map((d) => [d.tenor_years, d.spread_bp_ust]), labels: ds.map((d) => `${d.issuer} · ${d.pricing_date} · ${d.tenor_years}y · ${d.currency} ${d.size_mn ? d.size_mn + "mn" : ""} · UST+${Math.round(d.spread_bp_ust)}bp${d.reoffer_yield_pct ? " · " + d.reoffer_yield_pct.toFixed(3) + "%" : ""}`) }); });
+      const grid = [1, 2, 3, 5, 7, 10, 15, 20, 30];
+      groups.slice(0, 3).forEach((g) => { const f = ISS && ISS.fits && ISS.fits[g]; if (f && (st.grp === "All" || st.grp === g)) series.push({ name: `${g} comps curve (n=${f.n}, ±${f.rmse_bp}bp)`, color: col[g], pts: grid.map((t) => [t, f.a + f.b * Math.log(t)]) }); });
+      if (R.credit.ratings.AA && (st.grp === "All" || st.grp === "AA")) series.push({ name: "US AA index model (ref.)", color: "--axis", dash: true, pts: grid.map((t) => [t, creditSpread("AA", t)]) });
+      const link = (u, t) => (/^https?:\/\//.test(u || "") ? el("a", { href: u, target: "_blank", rel: "noopener noreferrer" }, t || "link") : el("span", null, t || "—"));
+      holder.replaceChildren(
+        rows.length ? lineChart({ series, height: 280, yfmt: (v) => v.toFixed(0) + "bp", label: "UAE new-issue spreads by tenor" }) : el("p", { class: "muted" }, deals.length ? "No deals match these filters." : "The deal log is building: the daily run backfills UAE issuers a few at a time and adds new pricings as they're reported."),
+        el("p", { class: "note" }, "Dots = individual tranches (hover for details): spread over US Treasuries at pricing, by tenor. Lines = curve fitted to verified UAE deals per rating group (recent deals weigh more). Dashed = US AA corporate index model for reference."),
+        rows.length ? el("div", { class: "scroll", style: "margin-top:10px" }, el("table", null,
+          el("thead", null, el("tr", null, ["Priced", "Issuer", "Sector", "Ccy", "Type", "Size (mn)", "Tenor", "Coupon", "Yield", "UST+ (bp)", "Rating", "Book (mn)", "Check", "Source"].map((h, i) => el("th", { class: i >= 5 && i <= 11 && i !== 10 ? "num" : "" }, h)))),
+          el("tbody", null, rows.slice(0, 80).map((d) => el("tr", null, el("td", null, d.pricing_date), el("td", null, d.issuer), el("td", null, d.sector), el("td", null, d.currency), el("td", null, d.instrument),
+            el("td", { class: "num" }, d.size_mn ? d.size_mn.toLocaleString() : "—"), el("td", { class: "num" }, d.tenor_years + "y"), el("td", { class: "num" }, d.coupon_pct != null ? d.coupon_pct.toFixed(3) + "%" : "—"),
+            el("td", { class: "num" }, d.reoffer_yield_pct != null ? d.reoffer_yield_pct.toFixed(3) + "%" + (d.yield_from_coupon ? "†" : "") : "—"), el("td", { class: "num" }, d.spread_bp_ust != null ? String(Math.round(d.spread_bp_ust)) : "—"),
+            el("td", null, (d.rating || "—") + (d.rating_source === "indicative" ? "*" : "")), el("td", { class: "num" }, d.orderbook_mn ? d.orderbook_mn.toLocaleString() : "—"),
+            el("td", { class: "small" }, d.check), el("td", { class: "small" }, link(d.source_url, d.source))))))) : null,
+        rows.length ? el("p", { class: "note" }, "verified = reported yield − UST on the pricing date matches the reported spread (±25bp). derived = the missing one of yield/spread computed from the UST curve that day. * indicative rating bucket (not stated in the source). † yield taken from coupon (priced near par). Extracted from public reporting by search — confirm with your syndicate desk before relying on a level.") : null);
+    }
+    draw();
+    const info = ISS ? `${deals.length} tranches logged · ${ISS.progress && ISS.progress.backfill_done ? "backfill complete" : "backfill in progress"} · updated ${(ISS.updated || "").slice(0, 10)}` : "deal log not published yet";
+    return section("UAE issuance comparables — where UAE issuers have priced", info, el("div", { class: "card" }, filters, holder));
+  }
+
   function liquiditySection() {
     const lq = R.liquidity || {}, sd = lq.sofr_days || [];
     const fd = (lq.futures_depth || []).filter((x) => x.volume);
@@ -469,14 +521,15 @@
     charts.length = 0;
     buildCurves();
     $("#subtitle").textContent = `Rates & Funding · ${R.note_label} · market data to ${R.asof}`;
-    app.replaceChildren(tiles(), ...deskNote(), ...curvesSection(), ...solverSection(), ...forwardsSection(), ...creditSection(), ...historySection(), ...liquiditySection(), ...correlSection(), ...newsSection());
+    app.replaceChildren(tiles(), ...deskNote(), ...curvesSection(), ...solverSection(), ...forwardsSection(), ...creditSection(), ...issuanceSection(), ...historySection(), ...liquiditySection(), ...correlSection(), ...newsSection());
     $("#foot").replaceChildren(
       (R.gaps || []).length ? el("p", null, "Missing today: " + R.gaps.join(", ")) : null,
       el("p", null, "Sources: FRED (UST par, SOFR, EFFR, IORB, ICE BofA OAS), US Treasury (par curve, auctions), NY Fed (SOFR volume/percentiles), CME futures via Yahoo (SOFR, Fed funds, Treasury), Google News; EIBOR via web search (validated against SOFR). For information only; not investment advice — confirm levels with dealers before transacting."));
     drawCharts();
   }
 
-  fetch("data/rates.json", { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then((d) => { R = d; render(); })
+  const getJSON = (u) => fetch(u, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  Promise.all([getJSON("data/rates.json"), getJSON("data/issuance.json").catch(() => null)])
+    .then(([d, iss]) => { R = d; ISS = iss; render(); })
     .catch(() => app.replaceChildren(el("div", { class: "empty" }, "Rates data not published yet — it appears after the next daily run.")));
 })();

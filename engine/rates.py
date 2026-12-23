@@ -730,7 +730,7 @@ def main(argv=None) -> int:
         hist["sofr_par"] = [h for h in hist.get("sofr_par", []) if h["date"] != ust["asof"]][-400:] + [
             {"date": ust["asof"], "par": sofr_curve["par"]}]
     if not args.no_llm and os.getenv("GEMINI_API_KEY"):
-        os.environ.setdefault("LLM_BUDGET_S", "300")
+        os.environ.setdefault("LLM_BUDGET_S", "600")
         try:
             from .analyst import Analyst
             an = Analyst()
@@ -740,6 +740,12 @@ def main(argv=None) -> int:
             else:
                 gaps.append("eibor-search")
             result["desk_note"] = desk_note(an, digest_text({**result, "eibor": eib or (hist.get("eibor") or [None])[-1]}), headlines)
+            try:
+                from . import issuance
+                issuance.update(an, fred, {k: t for k, (_, t) in UST_FRED.items()}, headlines)
+            except Exception as e:
+                log.warning("issuance update failed: %s", e)
+                gaps.append("issuance")
             result["llm"] = {"model": an.model, **an.usage}
         except Exception as e:
             log.warning("LLM steps skipped: %s", e)

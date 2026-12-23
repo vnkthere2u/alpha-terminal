@@ -113,12 +113,20 @@ nav.tabs a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--serie
 .note{font-size:12px;color:var(--muted);margin:6px 0 0}
 .pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--border);color:var(--ink-2);margin-left:6px}
 th.sticky,td.sticky{position:sticky;left:0;background:var(--surface)}
+
+.brand .byline{display:block;font-size:12px;font-weight:600;color:var(--series-1);letter-spacing:.2px;margin-top:1px}
+:root{--page-bg:radial-gradient(circle at 1px 1px,rgba(30,58,95,.07) 1px,transparent 0) 0 0/22px 22px,linear-gradient(180deg,#e8eef6 0px,#f3f6fa 260px,#f7f8fa 100%);--surface:#ffffff}
+:root[data-theme="dark"]{--page-bg:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--page-bg:none}}
+body{background:var(--page-bg),var(--page);background-attachment:fixed}
+.card{box-shadow:0 1px 2px rgba(16,24,40,.04)}
+header{padding:4px 0 6px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div class="brand">AlphaTerminal<small id="subtitle">Rates &amp; Funding desk</small></div>
+    <div class="brand">AlphaTerminal<span class="byline">Created by Vinayak CA, CFA</span><small id="subtitle">Rates &amp; Funding desk</small></div>
     <div class="controls"><button id="themeBtn" type="button" aria-label="Toggle colour theme">◐ Theme</button></div>
   </header>
   <nav class="tabs" aria-label="Pages"><a href="index.html">Macro brief</a><a href="rates.html" aria-current="page">Rates &amp; Funding</a></nav>
