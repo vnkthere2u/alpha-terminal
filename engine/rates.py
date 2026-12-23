@@ -162,13 +162,18 @@ def _auctions_treasurydirect() -> list[dict]:
         except Exception as e:
             log.warning("treasurydirect %s: %s", typ, e)
     out, seen = [], set()
-    for x in sorted(rows, key=lambda x: x.get("auctionDate") or "", reverse=True):
+    def adate(x):
+        return (x.get("auctionDate") or x.get("competitiveAuctionCloseDate") or "")[:10]
+    for x in sorted(rows, key=adate, reverse=True):
         term = (x.get("originalSecurityTerm") or x.get("securityTerm") or "").replace("-", " ")
         if term not in ORDER_TERMS or term in seen or _num(x.get("bidToCoverRatio")) is None:
             continue
         seen.add(term)
-        total, ind, pdl = (_num(x.get(k)) for k in ("totalAccepted", "indirectBidderAccepted", "primaryDealerAccepted"))
-        out.append({"term": term, "date": (x.get("auctionDate") or "")[:10], "high_yield": _num(x.get("highYield")),
+        ind = _num(x.get("indirectBiddersCompetitiveParAwarded"))
+        pdl = _num(x.get("primaryDealersCompetitiveParAwarded"))
+        drc = _num(x.get("directBiddersCompetitiveParAwarded"))
+        total = _num(x.get("totalAccepted")) or (sum(v for v in (ind, pdl, drc) if v) or None)
+        out.append({"term": term, "date": adate(x), "high_yield": _num(x.get("highYield")),
                     "btc": _num(x.get("bidToCoverRatio")),
                     "indirect_pct": round(ind / total * 100, 1) if ind and total else None,
                     "dealer_pct": round(pdl / total * 100, 1) if pdl and total else None,
