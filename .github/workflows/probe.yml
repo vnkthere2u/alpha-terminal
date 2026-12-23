@@ -17,5 +17,5 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          python -m engine.issuance --batches 8
+          python -m engine.issuance --no-llm
           echo "B64START"; gzip -c docs/data/issuance.json | base64 -w0; echo; echo "B64END"

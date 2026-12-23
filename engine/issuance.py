@@ -216,16 +216,77 @@ spread_benchmark ("UST"/"MS"), rating, orderbook_mn, source, source_url. One ent
 Return JSON: {{"deals": [...]}}."""
 
 
-def _search(an, prompt: str) -> list[dict]:
+def _search(an, prompt: str) -> list[dict] | None:
+    """Deals found, [] if none, None if the search itself failed (quota/outage)."""
     from .analyst import _parse_json
     try:
         resp = an._generate(prompt, dict(temperature=0.0, max_output_tokens=6000,
                                          tools=[an.types.Tool(google_search=an.types.GoogleSearch())]))
-        data = _parse_json(resp.text)
-        return data.get("deals", []) if isinstance(data, dict) else []
     except Exception as e:
         log.warning("issuance search failed: %s", str(e)[:200])
+        return None
+    try:
+        data = _parse_json(resp.text)
+        return data.get("deals", []) if isinstance(data, dict) else []
+    except Exception:
         return []
+
+
+_NUM = r"(\d+(?:\.\d+)?)"
+RX_SIZE = re.compile(r"(?i)(?:\$|US\$|USD\s?)" + _NUM + r"\s?(bn|billion|b|mn|million|m)\b")
+RX_TENOR = re.compile(r"(?i)\b" + _NUM + r"[-\s]?(?:year|yr)\b")
+RX_SPREAD = re.compile(r"(?i)(?:T\s?\+\s?" + _NUM + r"|" + _NUM + r"\s?(?:bps|bp|basis points)\s+(?:over|above)\s+(?:US\s+)?Treasur(?:y|ies)|"
+                       r"(?:MS|mid-?swaps?)\s?\+\s?" + _NUM + r")")
+RX_YIELD = re.compile(r"(?i)(?:yield(?:ing)?|at|coupon of|priced at)\s+" + _NUM + r"\s?%")
+
+
+def _regex_deals(headlines: list[dict]) -> list[dict]:
+    """Zero-cost extraction from headline text: needs issuer, tenor and a spread or yield."""
+    out = []
+    for h in headlines:
+        t = h.get("title", "")
+        if not re.search(r"(?i)\b(bond|sukuk|notes?|tranche|debt)\b", t):
+            continue
+        issuer = canon_issuer(t)
+        if issuer not in ISSUER_META:
+            continue
+        ten = RX_TENOR.search(t)
+        sp = RX_SPREAD.search(t)
+        yl = RX_YIELD.search(t)
+        if not ten or not (sp or yl):
+            continue
+        sz = RX_SIZE.search(t)
+        size = None
+        if sz:
+            size = float(sz.group(1)) * (1000 if sz.group(2).lower().startswith("b") else 1)
+        spread, bench = None, "UST"
+        if sp:
+            vals = [g for g in sp.groups() if g]
+            spread = float(vals[0]) if vals else None
+            bench = "MS" if re.search(r"(?i)MS|mid-?swap", sp.group(0)) else "UST"
+        out.append({"issuer": issuer, "pricing_date": (h.get("date") or "")[:10], "currency": "USD",
+                    "instrument": "sukuk" if "sukuk" in t.lower() else "bond", "size_mn": size,
+                    "tenor_years": float(ten.group(1)), "spread_bp": spread, "spread_benchmark": bench,
+                    "reoffer_yield_pct": float(yl.group(1)) if yl else None,
+                    "source": h.get("source") or "headline", "source_url": ""})
+    return out
+
+
+def issuer_headlines(names: list[str]) -> list[dict]:
+    """Google News search per issuer (free, no quota)."""
+    from .news import _gnews_url, _parse
+    import requests
+    out = []
+    for n in names:
+        q = f'"{n.split(" (")[0]}" (bond OR sukuk) (priced OR prices OR raises OR sells)'
+        try:
+            r = requests.get(_gnews_url(q, 730), headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+            if r.ok:
+                out += [{"title": i["title"], "source": i["source"],
+                         "date": i["date"].isoformat() if i["date"] else None} for i in _parse(r.text, "Google News")]
+        except Exception as e:
+            log.warning("issuer news %s: %s", n, e)
+    return out
 
 
 def _from_headlines(an, headlines: list[dict]) -> list[dict]:
@@ -300,6 +361,9 @@ def update(an, fred: pd.DataFrame, ust_cols: dict[str, float], headlines: list[d
                     prog["backfill_done"] = True
                     break
                 found = _search(an, PROMPT.format(start=BACKFILL_START, issuers="\n".join(f"- {n}" for n in batch)))
+                if found is None:
+                    log.info("backfill paused at batch %d (search unavailable); resumes next run", i)
+                    break
                 log.info("backfill %s: %d deals", batch, len(found))
                 raw += found
                 prog["next_batch"] = i + 1
@@ -307,8 +371,14 @@ def update(an, fred: pd.DataFrame, ust_cols: dict[str, float], headlines: list[d
                     prog["backfill_done"] = True
                     break
         else:
-            raw += _search(an, RECENT_PROMPT.format(days=10))
+            raw += _search(an, RECENT_PROMPT.format(days=10)) or []
         raw += _from_headlines(an, headlines)
+    # Quota-free path, every run: pattern-match deal terms in headlines (topic + per-issuer searches)
+    try:
+        heads = headlines + issuer_headlines([n for n, *_ in ISSUERS])
+    except Exception:
+        heads = headlines
+    raw += _regex_deals(heads)
     ust = USTHistory(fred, ust_cols)
     have = {d["id"]: d for d in db.get("deals", [])}
     added = 0
