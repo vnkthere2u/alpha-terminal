@@ -175,6 +175,7 @@ def main(argv=None) -> int:
                 titles = [s["title"] for s in q["signals"][:8]]
                 news = an.news(now.strftime("%a %d %b %Y"), news_since(mode, now), titles, heads)
                 note["news"] = news
+                note["_corpus"] = news + "\n" + heads
             except Exception as e:
                 log.error("news scan failed: %s", e)
                 news = "News scan unavailable today."
@@ -182,6 +183,7 @@ def main(argv=None) -> int:
             prior, prior_date = prior_summary(prev)
             rates_items = rates_funding_items(mode, now)
             note["rates_items"] = rates_items
+            note["_corpus"] = note.get("_corpus", "") + "\n" + rates_items
             note["window_start"] = window_start(mode, now)
             try:
                 analysis = an.synthesise(mode, now.strftime("%a %d %b %Y"), q["asof"], digest, news,
@@ -204,6 +206,7 @@ def main(argv=None) -> int:
         text = telegram.format_crisp(note) if fmt == "crisp" else telegram.format_brief(note)
         if args.print:
             print(text)
+        note.pop("_corpus", None)  # source text for the Telegram number check; not stored
         if not args.no_save:
             store.save(note)
         if send_tg:

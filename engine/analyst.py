@@ -60,9 +60,10 @@ Report what moved or will move macro markets in that window. Priorities:
 The quant engine flagged these moves - find the cause if one exists:
 {signals}
 
-Output format (plain text, no preamble, max ~600 words):
+Output format (plain text, no preamble, max ~800 words):
 - One line per fact: `[date] [region/asset] fact with exact numbers (source)`.
-- Up to 14 lines, most market-relevant first. Skip any category with nothing material.
+- Up to 20 lines, most market-relevant first, covering every region with material news
+  (US, Europe/UK, Japan/China/Asia, India, GCC/UAE, commodities, credit/FX). Skip regions with nothing material.
 - A final line `CAUSES:` mapping flagged moves to a cause, or `unexplained` if none found.
 Never invent a number. If unsure of a figure, omit it. Use only facts from search results
 or the headlines above; if a headline gives no figure, report it without one."""
@@ -115,18 +116,19 @@ triggers expressed as observable levels/conditions from the digest (no calendar 
 
 Also fill the short-format fields (sent to Telegram; total read under 2 minutes). Recency rule:
 include ONLY items dated on or after {since}; drop anything older even if it appears in the inputs.
-- data_prints: up to 5 economic releases or central-bank decisions from NEWS FACTS dated on/after
-  {since}, most market-moving first. event = country + indicator + period in plain words
-  (e.g. "US consumer prices (CPI), Nov, y/y"); actual/expected/prior exactly as stated ("" if not
-  stated); date = release date YYYY-MM-DD; read = <=12 plain words on what it means for markets.
-  Empty list if none in the window.
-- key_takeaways: exactly 2 bullets, <=35 words each, written like a bank's morning note: what
-  happened, the market and number, and why it matters. Self-explanatory to a non-specialist; name
-  every instrument; no unexplained jargon; do not restate a data print, explain its meaning.
+Use ONLY facts and figures that appear in NEWS FACTS or RATES & FUNDING ITEMS; never infer a date or a number.
+- wire: 5-7 DISTINCT news items, like a Reuters/Refinitiv morning wire, spread across regions (max 2 per
+  region; cover US, Europe/UK, Asia, commodities, credit/FX, India and GCC where there is news). Each item:
+  region, kind, date (YYYY-MM-DD from the source line), source (publication),
+  fact = <=30 plain words: who did what, with the number; for data releases write
+  "<country> <indicator> <period> <actual> vs <expected> expected, <prior> prior";
+  why = <=15 plain words on why it matters for markets (no repetition of the fact).
+  No two items about the same event. Name every instrument (e.g. "US 10-year Treasury yield").
+- bottom_line: ONE sentence, <=30 words: the single most important implication across today's items.
+  It must add meaning, not repeat a fact or number from wire.
 - rates_funding: 0-2 items ONLY from RATES & FUNDING ITEMS dated on/after {since}, only if material
-  (a UAE/GCC bond or sukuk pricing with terms, a rating action, a CBUAE/EIBOR move). text = <=25
-  plain words incl. issuer, size, tenor and price/spread if stated; date = YYYY-MM-DD. Must not repeat
-  anything in key_takeaways or data_prints. Empty list if nothing material."""
+  (a UAE/GCC bond or sukuk pricing with terms, a rating action, a CBUAE/EIBOR move) and not already in wire.
+  text = <=25 plain words incl. issuer, size, tenor and price/spread if stated; date = YYYY-MM-DD."""
 
 MODE_HINTS = {
     "daily": "Daily note: emphasise what changed in the last session/day and new signals; keep ongoing themes brief.",
@@ -139,7 +141,7 @@ SCHEMA = {
     "type": "object",
     "additionalProperties": False,
     "required": ["regime", "bottom_line", "developments", "trends", "hidden_signal",
-                 "india_gulf", "watch", "data_caveats", "data_prints", "key_takeaways", "rates_funding"],
+                 "india_gulf", "watch", "data_caveats", "wire", "bottom_line_short", "rates_funding"],
     "properties": {
         "regime": {
             "type": "object", "additionalProperties": False,
@@ -184,16 +186,22 @@ SCHEMA = {
             },
         },
         "data_caveats": {"type": "array", "items": _STR},
-        "data_prints": {
+        "wire": {
             "type": "array",
             "items": {
                 "type": "object", "additionalProperties": False,
-                "required": ["event", "actual", "expected", "prior", "read", "date"],
-                "properties": {"event": _STR, "actual": _STR, "expected": _STR, "prior": _STR, "read": _STR,
-                               "date": _STR},
+                "required": ["region", "kind", "date", "source", "fact", "why"],
+                "properties": {
+                    "region": {"type": "string", "enum": ["US", "Europe", "UK", "Japan", "China", "Asia", "India",
+                                                          "GCC", "Commodities", "Credit", "FX", "Global"]},
+                    "kind": {"type": "string", "enum": ["data", "central bank", "policy", "markets", "corporate",
+                                                        "geopolitics"]},
+                    "date": _STR, "source": _STR, "fact": _STR, "why": _STR,
+                },
             },
         },
-        "key_takeaways": {"type": "array", "items": _STR},
+        "bottom_line_short": _STR,
+
         "rates_funding": {
             "type": "array",
             "items": {"type": "object", "additionalProperties": False, "required": ["text", "date"],
@@ -351,8 +359,7 @@ def normalise(a: dict) -> dict:
     a = dict(a or {})
     rg = a.get("regime") or {}
     a["regime"] = {k: str(rg.get(k, "")) for k in ("label", "one_liner", "shift_vs_prior")}
-    for k in ("bottom_line", "developments", "trends", "watch", "data_caveats", "data_prints",
-              "key_takeaways", "rates_funding"):
+    for k in ("bottom_line", "developments", "trends", "watch", "data_caveats", "wire", "rates_funding"):
         a[k] = a.get(k) if isinstance(a.get(k), list) else []
     hs = a.get("hidden_signal") or {}
     a["hidden_signal"] = {k: str(hs.get(k, "")) for k in ("title", "evidence", "why_consensus_misses")}
@@ -369,7 +376,8 @@ def normalise(a: dict) -> dict:
     for w in a["watch"]:
         w.setdefault("trigger", ""); w.setdefault("implication", "")
     a["rates_funding"] = [r if isinstance(r, dict) else {"text": str(r), "date": ""} for r in a["rates_funding"]]
-    a["data_prints"] = [d for d in a["data_prints"] if isinstance(d, dict)]
+    a["wire"] = [d for d in a["wire"] if isinstance(d, dict) and d.get("fact")]
+    a["bottom_line_short"] = str(a.get("bottom_line_short") or "")
     if not a["regime"]["label"]:
         raise ValueError("synthesis returned no regime label")
     return a
