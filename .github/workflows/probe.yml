@@ -1,0 +1,20 @@
+name: Probe rates sources (temporary)
+
+on:
+  push:
+    branches: [ccr-f9d3a6c5-9ucha0]
+    paths: ["scripts/probe_rates.py", ".github/workflows/probe.yml"]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install requests yfinance
+      - env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: python scripts/probe_rates.py
