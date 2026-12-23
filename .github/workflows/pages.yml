@@ -10,6 +10,7 @@ on:
       - "docs/app.js"
       - "docs/rates.html"
       - "docs/rates.js"
+      - "docs/guide/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
